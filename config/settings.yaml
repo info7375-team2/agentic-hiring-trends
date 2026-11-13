@@ -1,0 +1,61 @@
+# Project settings. No secrets here: secrets live in .env (see .env.example).
+# Reference: docs/design.md
+
+dataset:
+  name: edwarddgao/open-apply-jobs
+  # Hive-partitioned Parquet: data/date=YYYY-MM-DD/source={ats}/*.parquet
+  path: "hf://datasets/edwarddgao/open-apply-jobs/data/date=*/source=*/*.parquet"
+  hive_partitioning: true
+
+scope:
+  initial_load:
+    start_date: 2026-04-17   # inclusive
+    end_date: 2026-10-31     # inclusive
+  incremental_start_date: 2026-11-01
+  # Month-over-month series from April 2026 uses postings first seen after this date;
+  # earlier months use posted_at and are marked partial (design.md section 6).
+  mom_first_seen_cutoff: 2026-04-17
+
+filters:
+  # TODO: placeholder patterns (case-insensitive regex), refine during S1.
+  swe_title:
+    include:
+      - '\b(software|backend|back[- ]end|frontend|front[- ]end|full[- ]?stack|mobile|platform|devops|site reliability|sre|data|machine learning|ml|ai|embedded)\b.*\b(engineer|developer)\b'
+      - '\b(software engineer|software developer|developer)\b'
+    exclude:
+      - '\bsales\b'
+      - '\bsolutions?\b'
+      - '\bsupport\b'
+      - '\bfield\b'
+      - '\bhardware\b'
+      - '\bmechanical\b'
+      - '\bcivil\b'
+      - '\belectrical\b'
+      - '\bengineering manager\b'
+  us_location:
+    patterns:
+      - '\bUnited States\b'
+      - '\bUSA\b'
+      - '\bU\.S\.A?\.?\b'
+      - '\bRemote\s*[-,(]?\s*US\b'
+      - ',\s*(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b'
+
+ai:
+  EMBED_MODEL: text-embedding-3-small
+  EMBED_DIM: 1536
+
+thresholds:
+  # Prevalence is published only when the denominator is at least this many postings;
+  # otherwise roll up to a longer period.
+  min_prevalence_denominator: 30
+  # Co-occurrence pairs need at least this many shared postings per period.
+  min_cooccurrence_shared_postings: 5
+  confidence_interval:
+    method: wilson
+    level: 0.95
+
+paths:
+  data_dir: data
+  profiling_dir: data/profiling
+  exchange_dir: data/exchange
+  profiling_report: docs/profiling.md

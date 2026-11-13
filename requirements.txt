@@ -1,0 +1,9 @@
+# Tested together on Python 3.12 (2026-11-12).
+duckdb==2.0.0
+pandas==3.1.1
+pyarrow==26.0.1
+beautifulsoup4==4.15.0
+pyyaml==6.0.3
+python-dotenv==1.2.4
+tqdm==4.70.1
+azure-cosmos==4.17.1
