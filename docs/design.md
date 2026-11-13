@@ -6,7 +6,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 - Hugging Face dataset `edwarddgao/open-apply-jobs`, Hive-partitioned Parquet: `hf://datasets/edwarddgao/open-apply-jobs/data/date=YYYY-MM-DD/source={ats}/*.parquet`. Read with DuckDB `read_parquet(..., hive_partitioning=1)`.
 - **Each `date` partition is a full snapshot of all postings open that day, not a delta.** A posting appears with the same `id` in every snapshot while it is open.
-- Fields: `id` (`{source}:{slug}:{native_id}`, unique), `source`, `source_slug`, `title`, `apply_url`, `description_html`, `employment_type`, `department`, `locations` (list), `remote` (nullable), `posted_at` (nullable), `updated_at`, `salary_min`, `salary_max`, `salary_currency`, `salary_period`.
+- Fields: `id` (`{source}:{slug}:{native_id}`; identifies a posting, but is not unique within a snapshot, see below), `source`, `source_slug`, `title`, `apply_url`, `description_html`, `employment_type`, `department`, `locations` (list), `remote` (nullable), `posted_at` (nullable), `updated_at`, `salary_min`, `salary_max`, `salary_currency`, `salary_period`.
 - Known limitations:
   - Workday / SmartRecruiters `description_html` exists only on the first day a posting appears → use the earliest non-null value.
   - `posted_at` can be null → fall back to `first_seen_date`.
@@ -14,7 +14,11 @@ Condensed from the P2 architecture design document. This file is the reference f
   - Structured salary is mostly empty.
   - Some sources were added mid-history: Greenhouse, Lever and Ashby are present from 2026-04-17; Workday, SmartRecruiters, Rippling and Gem only from 2026-09-26. Workday lists at most 2,000 postings per site.
   - Snapshots are not daily without exception: some dates have no partition at all (gaps found in the initial-load range are listed in `docs/profiling.md`). A posting first seen right after a gap may have opened during it.
-  - Some snapshot partitions have far more rows than neighboring days, possibly repeated rows. Never count raw rows; count distinct `id` per snapshot.
+  - The same `id` can appear more than once in one snapshot. Never count raw rows; count distinct `id` per snapshot. Three causes (counts in `docs/profiling.md`):
+    - Repeated scrape runs: a few dates hold several Parquet files per source, occasionally with different metadata between runs. Resolve differing values with a deterministic rule.
+    - Rippling: one row per location for multi-location postings (same title and URL, different `locations`). Merge the `locations` of all rows into one list before the US filter.
+    - SmartRecruiters: occasional exact duplicate rows; drop them.
+  - The schema changes over time: e.g. `updated_at` is absent from older partitions. Multi-date reads need `read_parquet(..., union_by_name=true)`. `posted_at` is stored as a string and must be parsed.
 - Performance: do not select `description_html` in profiling or counting queries. A Hugging Face read token (`HF_TOKEN`) can be registered in DuckDB with `CREATE SECRET hf (TYPE HUGGINGFACE, TOKEN ...)`.
 
 ## 2. Scope and dates
