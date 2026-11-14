@@ -218,3 +218,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+data/
+*.duckdb
+*.parquet
+.env
+
+# Personal AI-assistant files (not shared)
+.claude/
+
+# macOS
+.DS_Store

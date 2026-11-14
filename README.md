@@ -1,2 +1,35 @@
 # agentic-hiring-trends
-Multi-model Azure Cosmos DB (NoSQL + Gremlin) pipeline and AI agent tracking agentic-AI skill demand in US software-engineering job postings.
+
+**Hiring in the Agentic AI Era** tracks AI-skill demand in US software-engineering job postings. A Python data pipeline (DuckDB + pandas) reads the daily job-board snapshots of the Hugging Face dataset [`edwarddgao/open-apply-jobs`](https://huggingface.co/datasets/edwarddgao/open-apply-jobs), keeps US software-engineering postings, extracts skills, roles and seniority, and loads the results into a multi-model Azure Cosmos DB (NoSQL documents with vector and full-text search, plus a Gremlin skill graph). A Streamlit app with an AI agent serves trend dashboards, hybrid job search and graph queries on top of it.
+
+## Documentation
+
+- [AGENTS.md](AGENTS.md): working rules, ownership, repository layout and conventions
+- [docs/design.md](docs/design.md): authoritative design (data source, scope dates, pipeline stages, data model, business rules)
+- [docs/data_contract.md](docs/data_contract.md): files exchanged between the pipeline and AI services / graph
+- [docs/](docs/): results such as `docs/profiling.md`
+
+## Setup
+
+Requires Python 3.12.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Then edit `.env` and set at least `HF_TOKEN` (a Hugging Face **read** token from https://huggingface.co/settings/tokens). Without it, requests are anonymous and quickly rate-limited. Non-secret settings (dates, filters, model names, thresholds) are in `config/settings.yaml`.
+
+## Run snapshot profiling
+
+```bash
+python -m etl.profiling                                  # initial-load range from config/settings.yaml
+python -m etl.profiling --start 2026-10-01 --end 2026-10-07   # custom range, for a quick check
+```
+
+The script reads only the partition columns (`date`, `source`), never `description_html`. It writes:
+
+- `data/profiling/*.csv` (git-ignored): date summary, missing dates, rows per date, per source, and per date and source
+- `docs/profiling.md`: short summary for the team
