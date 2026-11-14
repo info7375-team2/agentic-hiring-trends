@@ -33,3 +33,12 @@ The script reads only the partition columns (`date`, `source`), never `descripti
 
 - `data/profiling/*.csv` (git-ignored): date summary, missing dates, rows per date, per source, and per date and source
 - `docs/profiling.md`: short summary for the team
+
+## Review the SWE and US filters (S1)
+
+```bash
+python -m etl.extract --review                      # date from extract.review.date in settings
+python -m etl.extract --review --date 2026-10-01
+```
+
+Reads one snapshot (without `description_html`), resolves duplicate rows and applies the title and location filters from `config/settings.yaml`. It writes CSV files to `data/extract/review/<date>/` (git-ignored): a per-source summary, top kept / excluded / possibly missed titles, and location strings by classification. Use them to refine the filter patterns before the full extract.

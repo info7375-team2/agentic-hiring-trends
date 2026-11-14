@@ -19,7 +19,6 @@ import json
 import logging
 import os
 import re
-import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -29,17 +28,20 @@ import duckdb
 import pandas as pd
 from tqdm import tqdm
 
-from etl.common import get_connection, load_env, load_settings, project_path, setup_logging
+from etl.common import (
+    date_glob,
+    get_connection,
+    load_env,
+    load_settings,
+    project_path,
+    query_with_retry,
+    setup_logging,
+)
 
 logger = logging.getLogger(__name__)
 
 HF_API_TREE = "https://huggingface.co/api/datasets/{repo}/tree/main/data"
 DATE_DIR_RE = re.compile(r"date=(\d{4}-\d{2}-\d{2})$")
-# Hugging Face allows a fixed number of file requests per 5 minutes; a 429 error
-# carries a Retry-After header, which DuckDB includes in the error message.
-RETRY_AFTER_RE = re.compile(r'"header_Retry-After":"(\d+)"')
-MAX_RATE_LIMIT_RETRIES = 5
-DEFAULT_RETRY_WAIT_SECONDS = 120
 
 
 def list_snapshot_dates(repo: str) -> list[date]:
@@ -89,32 +91,6 @@ def missing_dates(available: list[date], start: date, end: date) -> list[date]:
     return [start + timedelta(days=i) for i in range(days) if start + timedelta(days=i) not in have]
 
 
-def _query_with_retry(
-    con: duckdb.DuckDBPyConnection, query: str, params: list[str]
-) -> pd.DataFrame:
-    """Run a query, waiting and retrying when Hugging Face rate-limits us (HTTP 429)."""
-    for attempt in range(1, MAX_RATE_LIMIT_RETRIES + 1):
-        try:
-            return con.execute(query, params).df()
-        except duckdb.Error as exc:
-            message = str(exc)
-            if "429" not in message or attempt == MAX_RATE_LIMIT_RETRIES:
-                raise
-            match = RETRY_AFTER_RE.search(message)
-            wait = int(match.group(1)) + 5 if match else DEFAULT_RETRY_WAIT_SECONDS
-            logger.warning(
-                "Rate limited by Hugging Face (attempt %d/%d); waiting %ds",
-                attempt, MAX_RATE_LIMIT_RETRIES, wait,
-            )
-            time.sleep(wait)
-    raise AssertionError("unreachable")
-
-
-def _date_glob(dataset_path: str, snapshot: date) -> str:
-    """Restrict the dataset glob to one snapshot date."""
-    return dataset_path.replace("date=*", f"date={snapshot.isoformat()}")
-
-
 def count_rows_for_date(
     con: duckdb.DuckDBPyConnection, dataset_path: str, snapshot: date
 ) -> pd.DataFrame:
@@ -126,7 +102,7 @@ def count_rows_for_date(
         FROM read_parquet(?, hive_partitioning = true, filename = true)
         GROUP BY ALL
     """
-    return _query_with_retry(con, query, [_date_glob(dataset_path, snapshot)])
+    return query_with_retry(con, query, [date_glob(dataset_path, snapshot)])
 
 
 def count_rows(
@@ -162,7 +138,7 @@ def check_duplicates_for_date(
         FROM read_parquet(?, hive_partitioning = true, filename = true, union_by_name = true)
         GROUP BY ALL
     """
-    df = _query_with_retry(con, query, [_date_glob(dataset_path, snapshot)])
+    df = query_with_retry(con, query, [date_glob(dataset_path, snapshot)])
     df["duplicate_rows"] = df["row_count"] - df["distinct_ids"]
     df["extra_versions"] = df["distinct_versions"] - df["distinct_ids"]
     return df
