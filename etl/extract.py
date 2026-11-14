@@ -5,11 +5,18 @@ descriptions only where needed). Rules: docs/design.md sections 1 and 6; pattern
 `filters` in config/settings.yaml.
 
 Run:
+    python -m etl.extract                             # initial-load range from settings
+    python -m etl.extract --start 2026-11-01 --end 2026-11-12
+    python -m etl.extract --skip-existing             # resume an interrupted run
     python -m etl.extract --review                    # review the filters on one date
     python -m etl.extract --review --date 2026-10-01
 
+The extract writes postings that pass both filters to table `snapshot_job` (one row per
+snapshot date and `id`) in the DuckDB staging file, plus per-source counts to
+`extract_stats`. Each date is replaced in one transaction, so re-running is safe.
+
 The review mode writes CSV files to `data/extract/review/<date>/` so the filter patterns can
-be checked against real titles and locations before the full extract runs.
+be checked against real titles and locations.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ from typing import Any
 import duckdb
 import numpy as np
 import pandas as pd
+from tqdm import tqdm
 
 from etl.common import (
     date_glob,
@@ -36,6 +44,7 @@ from etl.common import (
     query_with_retry,
     setup_logging,
 )
+from etl.profiling import list_snapshot_dates, missing_dates
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +58,39 @@ SELECT *, count(*) AS copies
 FROM raw
 GROUP BY ALL
 """
+
+# Columns of `snapshot_job`. Source columns missing from older partitions
+# (e.g. `updated_at`) are stored as NULL.
+SNAPSHOT_JOB_COLUMNS: dict[str, str] = {
+    "date": "DATE",
+    "id": "VARCHAR",
+    "source": "VARCHAR",
+    "source_slug": "VARCHAR",
+    "title": "VARCHAR",
+    "apply_url": "VARCHAR",
+    "employment_type": "VARCHAR",
+    "department": "VARCHAR",
+    "locations": "VARCHAR[]",
+    "remote": "BOOLEAN",
+    "posted_at": "VARCHAR",
+    "updated_at": "VARCHAR",
+    "salary_min": "DOUBLE",
+    "salary_max": "DOUBLE",
+    "salary_currency": "VARCHAR",
+    "salary_period": "VARCHAR",
+    "location_basis": "VARCHAR",
+    "url_location": "VARCHAR",
+}
+
+EXTRACT_STATS_COLUMNS: dict[str, str] = {
+    "date": "DATE",
+    "source": "VARCHAR",
+    "raw_rows": "BIGINT",
+    "distinct_rows": "BIGINT",
+    "jobs": "BIGINT",
+    "swe_title": "BIGINT",
+    "target_jobs": "BIGINT",
+}
 
 TITLE_KEPT = "kept"
 TITLE_EXCLUDED = "excluded"
@@ -384,26 +426,146 @@ def run_review(snapshot: date) -> None:
     logger.info("Review summary for %s:\n%s", snapshot, summary.to_string(index=False))
 
 
+# --- Full extract -----------------------------------------------------------------
+
+
+def ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
+    """Create the staging tables if they do not exist."""
+    job_cols = ", ".join(f"{name} {typ}" for name, typ in SNAPSHOT_JOB_COLUMNS.items())
+    stats_cols = ", ".join(f"{name} {typ}" for name, typ in EXTRACT_STATS_COLUMNS.items())
+    con.execute(f"CREATE TABLE IF NOT EXISTS snapshot_job ({job_cols}, PRIMARY KEY (date, id))")
+    con.execute(f"CREATE TABLE IF NOT EXISTS extract_stats ({stats_cols}, PRIMARY KEY (date, source))")
+
+
+def build_stats(snapshot: date, rows: pd.DataFrame, jobs: pd.DataFrame) -> pd.DataFrame:
+    """Per-source counts for one snapshot: raw rows → ids → SWE title → target postings."""
+    stats = pd.DataFrame({
+        "raw_rows": rows.groupby("source")["copies"].sum(),
+        "distinct_rows": rows.groupby("source").size(),
+        "jobs": jobs.groupby("source").size(),
+        "swe_title": jobs[jobs["title_status"] == TITLE_KEPT].groupby("source").size(),
+        "target_jobs": jobs[jobs["is_target"]].groupby("source").size(),
+    }).fillna(0).astype("int64")
+    stats = stats.reset_index(names="source")
+    stats.insert(0, "date", snapshot)
+    return stats[list(EXTRACT_STATS_COLUMNS)]
+
+
+def _staging_frame(snapshot: date, jobs: pd.DataFrame) -> pd.DataFrame:
+    """Target postings with exactly the `snapshot_job` columns."""
+    targets = jobs[jobs["is_target"]].copy()
+    for column in SNAPSHOT_JOB_COLUMNS:
+        if column not in targets.columns:
+            targets[column] = None
+    targets["date"] = snapshot
+    return targets[list(SNAPSHOT_JOB_COLUMNS)].reset_index(drop=True)
+
+
+def _insert(con: duckdb.DuckDBPyConnection, table: str, frame: pd.DataFrame, columns: dict[str, str]) -> None:
+    casts = ", ".join(f"CAST({name} AS {typ}) AS {name}" for name, typ in columns.items())
+    con.register("frame_to_insert", frame)
+    try:
+        con.execute(f"INSERT INTO {table} SELECT {casts} FROM frame_to_insert")
+    finally:
+        con.unregister("frame_to_insert")
+
+
+def write_snapshot(
+    con: duckdb.DuckDBPyConnection, snapshot: date, targets: pd.DataFrame, stats: pd.DataFrame
+) -> None:
+    """Replace one snapshot date in both staging tables, in a single transaction."""
+    con.execute("BEGIN TRANSACTION")
+    try:
+        con.execute("DELETE FROM snapshot_job WHERE date = ?", [snapshot])
+        con.execute("DELETE FROM extract_stats WHERE date = ?", [snapshot])
+        _insert(con, "snapshot_job", targets, SNAPSHOT_JOB_COLUMNS)
+        _insert(con, "extract_stats", stats, EXTRACT_STATS_COLUMNS)
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+
+
+def extract_snapshot(
+    con: duckdb.DuckDBPyConnection, dataset_path: str, snapshot: date, f: Filters
+) -> pd.DataFrame:
+    """Read, resolve, filter and store one snapshot. Returns its per-source stats."""
+    rows = read_snapshot(con, dataset_path, snapshot)
+    jobs = apply_filters(resolve_snapshot(rows), f)
+    stats = build_stats(snapshot, rows, jobs)
+    write_snapshot(con, snapshot, _staging_frame(snapshot, jobs), stats)
+    logger.info(
+        "Stored %s: %d target postings (%d SWE titles, %d ids)",
+        snapshot, int(stats["target_jobs"].sum()), int(stats["swe_title"].sum()), int(stats["jobs"].sum()),
+    )
+    return stats
+
+
+def existing_dates(con: duckdb.DuckDBPyConnection) -> set[date]:
+    return {row[0] for row in con.execute("SELECT DISTINCT date FROM extract_stats").fetchall()}
+
+
+def run_extract(start: date, end: date, skip_existing: bool) -> None:
+    settings = load_settings()
+    f = compile_filters(settings["filters"])
+    dataset = settings["dataset"]
+    paths = settings["paths"]
+
+    available = list_snapshot_dates(dataset["name"])
+    snapshots = [d for d in available if start <= d <= end]
+    gaps = missing_dates(available, start, end)
+    logger.info("%d snapshot dates in %s → %s; %d dates have no snapshot", len(snapshots), start, end, len(gaps))
+
+    db_path = project_path(paths["staging_db"])
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    con = get_connection(db_path)
+    ensure_tables(con)
+    if skip_existing:
+        done = existing_dates(con)
+        snapshots = [d for d in snapshots if d not in done]
+        logger.info("Skipping %d dates already extracted; %d to go", len(done), len(snapshots))
+
+    for snapshot in tqdm(snapshots, desc="snapshots", unit="date"):
+        extract_snapshot(con, dataset["path"], snapshot, f)
+
+    stats_path = project_path(paths["extract_dir"]) / "extract_stats.csv"
+    stats_path.parent.mkdir(parents=True, exist_ok=True)
+    all_stats = con.execute("SELECT * FROM extract_stats ORDER BY date, source").df()
+    all_stats.to_csv(stats_path, index=False)
+    totals = con.execute(
+        "SELECT count(DISTINCT date) AS dates, count(*) AS rows, count(DISTINCT id) AS ids FROM snapshot_job"
+    ).fetchone()
+    logger.info(
+        "snapshot_job now holds %d dates, %d rows, %d distinct ids; stats written to %s",
+        *(totals or (0, 0, 0)), stats_path,
+    )
+    con.close()
+
+
 # --- CLI ----------------------------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--review", action="store_true", help="review the filters on one date")
+    parser.add_argument("--start", type=date.fromisoformat, help="first snapshot date (default: initial load)")
+    parser.add_argument("--end", type=date.fromisoformat, help="last snapshot date (default: initial load)")
+    parser.add_argument("--skip-existing", action="store_true", help="skip dates already in the staging file")
+    parser.add_argument("--review", action="store_true", help="review the filters on one date instead")
     parser.add_argument(
         "--date", type=date.fromisoformat, help="review date (default: extract.review.date in settings)"
     )
-    args = parser.parse_args()
-    if not args.review:
-        parser.error("only --review is implemented so far")
-    return args
+    return parser.parse_args()
 
 
 def main() -> None:
     setup_logging()
     args = parse_args()
-    snapshot = args.date or load_settings()["extract"]["review"]["date"]
-    run_review(snapshot)
+    settings = load_settings()
+    if args.review:
+        run_review(args.date or settings["extract"]["review"]["date"])
+        return
+    initial = settings["scope"]["initial_load"]
+    run_extract(args.start or initial["start_date"], args.end or initial["end_date"], args.skip_existing)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,17 @@ The script reads only the partition columns (`date`, `source`), never `descripti
 - `data/profiling/*.csv` (git-ignored): date summary, missing dates, rows per date, per source, and per date and source
 - `docs/profiling.md`: short summary for the team
 
-## Review the SWE and US filters (S1)
+## Extract and filter snapshots (S1)
+
+```bash
+python -m etl.extract                                     # initial-load range from config/settings.yaml
+python -m etl.extract --start 2026-11-01 --end 2026-11-12 # any range, e.g. new snapshots
+python -m etl.extract --skip-existing                     # resume an interrupted run
+```
+
+Reads each snapshot without `description_html`, resolves duplicate rows, applies the SWE title and US location filters and stores the result in `data/staging.duckdb` (git-ignored): table `snapshot_job` (one row per snapshot date and posting) and `extract_stats` (counts per date and source, also written to `data/extract/extract_stats.csv`). Each date is replaced in one transaction, so re-running is safe. The full initial load takes about an hour.
+
+### Review the filters
 
 ```bash
 python -m etl.extract --review                      # date from extract.review.date in settings

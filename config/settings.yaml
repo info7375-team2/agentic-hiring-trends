@@ -122,4 +122,5 @@ paths:
   profiling_dir: data/profiling
   exchange_dir: data/exchange
   extract_dir: data/extract
+  staging_db: data/staging.duckdb
   profiling_report: docs/profiling.md

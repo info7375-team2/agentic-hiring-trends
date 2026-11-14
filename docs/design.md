@@ -39,7 +39,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 | Stage | Output |
 |---|---|
-| S1 Extract & filter | Remote Parquet read; SWE title filter and US location filter |
+| S1 Extract & filter | Remote Parquet read without `description_html`; duplicate rows resolved per snapshot; SWE title filter and US location filter → `snapshot_job` (one row per `date` + `id`) and `extract_stats` |
 | S2 Merge snapshots | `stg_job`: one row per `id`; `first_seen_date` = MIN(date), `last_seen_date` = MAX(date), earliest non-null `description_html`, MIN(`posted_at`) |
 | S3 Clean | HTML → text, entities decoded, whitespace normalized; `company_name` (readable `source_slug`); `posted_month` (YYYY-MM from `posted_at`, else `first_seen_date`); cross-source dedup hash |
 | S4 Classify | `job_skill`; `role_family`; title-based `seniority` |
@@ -49,7 +49,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 ## 5. Data model
 
-**DuckDB staging (local only):** `stg_job` (PK `job_id`), `skill_dictionary` (PK `skill_id`; `skill_name`, `category_id`, `is_ai_skill`, `regex_pattern`), `job_skill` (PK `job_id` + `skill_id`).
+**DuckDB staging (local only):** `snapshot_job` (PK `date` + `id`; S1 output, source fields plus `location_basis`), `extract_stats` (PK `date` + `source`; row counts per filter step), `stg_job` (PK `job_id`), `skill_dictionary` (PK `skill_id`; `skill_name`, `category_id`, `is_ai_skill`, `regex_pattern`), `job_skill` (PK `job_id` + `skill_id`).
 
 **Cosmos DB for NoSQL (database `jobmarket`):**
 
@@ -71,8 +71,16 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 ## 6. Business rules
 
-- **SWE filter:** title matches software/backend/frontend/full-stack/mobile/platform/DevOps/SRE/data/ML/AI/embedded … engineer or developer; excludes sales, solutions, support, field, hardware, mechanical, civil, electrical engineer and engineering manager.
-- **US filter:** at least one location resolves to the US (state codes, "United States", "USA", "Remote - US", …).
+- **SWE filter** (title, case-insensitive; patterns in `config/settings.yaml`): a title is kept when it matches an include pattern and no exclude pattern.
+  - Included: software / backend / frontend / full-stack / web / mobile / iOS / Android / platform / infrastructure / cloud / DevOps / SRE / data / analytics / ML / AI / LLM / embedded / firmware / research / forward-deployed … engineer or developer; language- or framework-named titles (e.g. "Java Developer", "React Engineer"); QA / test-automation engineer and SDET; software architect; Member of Technical Staff.
+  - Excluded: sales, solutions and support engineers; customer engineers; hardware, chip, field and data-center roles (unless the title says "software"); mechanical, civil, electrical; technicians; people managers, directors and heads of (an "(Manager, IC)" level is kept); recruiters; developer advocates and relations; trainers, tutors and language-data roles; business / product developers; SCADA / PLC / HMI.
+  - Not SWE: data scientists and analysts, research scientists, and ambiguous titles such as Product, Security and Systems Engineer or a bare "Senior Engineer".
+- **US filter:** a posting is US when at least one location is US. Each location string is checked in order:
+  1. US by name: "United States", "USA", "US", "U.S.", a state name, or Puerto Rico.
+  2. Non-US override: listed countries and cities, e.g. "Pune, IN" or "Munich, DE" (state codes that are also country codes).
+  3. US by ", XX" state code (not followed by another comma part, so "Chennai, TN, India" is not US) or by a listed US city ("San Francisco", "NYC", …).
+  4. Otherwise non-US. A location of only "Remote" or a placeholder (e.g. Workday "2 Locations") is not US.
+  - Workday postings that list only placeholders use the primary location from the job URL (`.../job/Seattle-WA-USA/...`); `snapshot_job.location_basis` is then `apply_url`.
 - **Role family** (from title, first match wins): ML/AI → Data → DevOps/SRE/Platform → Mobile → Frontend → Full-stack → Backend → General SWE.
 - **Seniority** (from title): Intern/Co-op → Intern; New Grad, Graduate, Entry, Junior, Associate, "Engineer I" → Entry; "Engineer II" → Mid; Senior, Sr., Lead, "Engineer III" → Senior; Staff, Principal, Distinguished, "Engineer IV/V" → Staff+; otherwise sent to the LLM step (Unknown if still unclear).
 - **Skill ambiguity:** "agent" only as AI/LLM/autonomous agent(s) or "agentic"; "MCP" only with "Model Context Protocol" or "MCP server/client"; "Go" only as "Golang" or in a language list; "Copilot" only as GitHub Copilot or in a coding-tool context.
