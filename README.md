@@ -23,6 +23,18 @@ cp .env.example .env
 
 Then edit `.env`. The Cosmos DB, Gremlin and Azure OpenAI values come from the Azure portal (see [docs/azure.md](docs/azure.md), section 4). For the pipeline, set at least `HF_TOKEN` (a Hugging Face **read** token from https://huggingface.co/settings/tokens). Without it, requests are anonymous and quickly rate-limited. Non-secret settings (dates, filters, model names, thresholds) are in `config/settings.yaml`.
 
+## Pipeline overview
+
+Run the modules from the project root with the virtual environment active. Each step reads the output of the previous one; stages are defined in [docs/design.md](docs/design.md) section 4.
+
+| Order | Step | Command | Reads | Writes |
+|---|---|---|---|---|
+| 0 (optional) | Profiling | `python -m etl.profiling` | Hugging Face dataset (no descriptions) | `data/profiling/`, `docs/profiling.md` |
+| 1 | S1 extract and filter | `python -m etl.extract` | Hugging Face dataset (no descriptions) | `snapshot_job`, `extract_stats` in `data/staging.duckdb` |
+| 2 | S2 merge snapshots | `python -m etl.merge` | `snapshot_job`, `extract_stats`; descriptions from Hugging Face | `stg_job`, `stg_job_description` in `data/staging.duckdb` |
+
+Later stages (S3 clean onward) are added here as they are built. Every step is safe to re-run.
+
 ## Run snapshot profiling
 
 ```bash
@@ -54,3 +66,25 @@ python -m etl.extract --review --date 2026-10-01
 ```
 
 Reads one snapshot (without `description_html`), resolves duplicate rows and applies the title and location filters from `config/settings.yaml`. It writes CSV files to `data/extract/review/<date>/` (git-ignored): a per-source summary, top kept / excluded / possibly missed titles, and location strings by classification. Use them to refine the filter patterns before the full extract.
+
+## Merge snapshots (S2)
+
+```bash
+python -m etl.merge                    # stg_job, then the missing descriptions
+python -m etl.merge --no-descriptions  # stg_job only (local, a few seconds)
+python -m etl.merge --dry-run          # list the description partitions that would be read
+python -m etl.merge --limit-dates 3    # read descriptions for the first 3 pending dates only (trial)
+```
+
+Requires S1 first: S2 reads only what is already in `snapshot_job`. It rebuilds table `stg_job` (one row per posting: latest field values, earliest `posted_at`, `first_seen_date`, `last_seen_date`, `is_active`) and logs consistency checks and postings by posting year. It then reads the earliest non-empty `description_html` of each posting into `stg_job_description`, only from the snapshot partitions that still hold postings without one. For the initial load this downloads about 50 GB (about 50 minutes); only the kept descriptions are stored. Each partition is committed on its own, so an interrupted run continues where it stopped when started again. Field rules: [docs/design.md](docs/design.md) section 6.
+
+## Daily update
+
+New snapshots (from 2026-11-01) are added with the same modules, in order:
+
+```bash
+python -m etl.extract --start 2026-11-01 --end 2026-11-13   # S1 for the new dates
+python -m etl.merge                                          # S2: rebuild stg_job, read descriptions for the new dates only
+```
+
+A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
