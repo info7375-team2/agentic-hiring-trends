@@ -12,37 +12,103 @@ scope:
     start_date: 2026-04-17   # inclusive
     end_date: 2026-10-31     # inclusive
   incremental_start_date: 2026-11-01
-  # Month-over-month series from April 2026 uses postings first seen after this date;
-  # earlier months use posted_at and are marked partial (design.md section 6).
+  # Snapshot dates above are crawl dates, not posting dates: postings of any posted_at
+  # year (2023, 2024, 2025, ...) are kept as long as they were still open in a snapshot.
+  # The cutoff below filters nothing. It only defines the 2026 month-over-month series:
+  # from April 2026 that series counts postings first seen after this date (true new
+  # postings); earlier months use posted_at and are marked partial (design.md section 6).
   mom_first_seen_cutoff: 2026-04-17
 
 filters:
-  # TODO: placeholder patterns (case-insensitive regex), refine during S1.
+  # Python regular expressions. A title is kept when it matches at least one `include`
+  # pattern and no `exclude` pattern (exclude is applied after include).
+  # Title patterns are case-insensitive. Refine with: python -m etl.extract --review
   swe_title:
     include:
-      - '\b(software|backend|back[- ]end|frontend|front[- ]end|full[- ]?stack|mobile|platform|devops|site reliability|sre|data|machine learning|ml|ai|embedded)\b.*\b(engineer|developer)\b'
-      - '\b(software engineer|software developer|developer)\b'
+      - '\b(software|backend|back[- ]?end|frontend|front[- ]?end|full[- ]?stack|web|mobile|ios|android|platform|infrastructure|cloud|devops|devsecops|site reliability|sre|data|analytics|machine learning|deep learning|ml|ai|llm|genai|computer vision|nlp|embedded|firmware|research|forward[- ]deployed)\b.*\b(engineer|developer)\b'
+      # Language or framework in the title, e.g. "Java Developer", "React Engineer"
+      - '(\b(java|python|golang|rust|react|node(\.?js)?|typescript|javascript|ruby|rails|php|scala|kotlin|swift|salesforce|unity)\b|\.net\b|\bc\+\+|\bc#).*\b(engineer|developer)\b'
+      # Software testing
+      - '\b(qa|quality assurance|test automation)\b.*\bengineer\b'
+      - '\b(software engineer|software developer|software architect|developer|swe|sde|sdet)\b'
+      - '\bmember of (the )?technical staff\b'
+      - '\bmts\b'
     exclude:
-      - '\bsales\b'
-      - '\bsolutions?\b'
-      - '\bsupport\b'
-      - '\bfield\b'
-      - '\bhardware\b'
+      - '\bsales\b(?! operations)'
+      - '\bsolutions? (engineer|architect|consultant)\b'
+      - '\bsupport (engineer|developer)\b'
+      - '\bcustomer (engineer|success)\b'
+      # Hardware and facilities titles, unless the title also says "software"
+      - '^(?!.*\bsoftware\b).*\b(hardware|asic|fpga|rtl|silicon|analog|rf|pcb|field|data ?cent(er|re))\b'
+      - '\bdesign verification\b'
       - '\bmechanical\b'
       - '\bcivil\b'
       - '\belectrical\b'
-      - '\bengineering manager\b'
+      - '\btechnician\b'
+      # People managers; "(Manager, IC)" is an individual-contributor level, so it is kept
+      - '\b(manager|director|vp|vice president|head of)\b(?![\s,]*IC\b)'
+      - '\b(recruiter|recruiting|talent)\b'
+      - '\b(advocate|evangelist|relations)\b'
+      - '\b(trainer|tutor|instructor|teacher|annotator)\b'
+      - '\b(native language|linguist)\b'   # language data work, e.g. "AI Benchmark Engineer | Native Language Specialist"
+      - '\b(scada|plc|hmi)\b'   # industrial control systems
+      - '\b(business|real estate|product|production|color) developer\b'
+  # Each location string is classified in this order: `patterns` (US) → `not_us`
+  # (non-US) → `state_codes` / `cities` (US) → `remote_unspecified` → `placeholder`
+  # → non-US. A posting is US when at least one of its locations is US.
+  # Location patterns are case-sensitive; use (?i) for case-insensitive ones.
   us_location:
     patterns:
-      - '\bUnited States\b'
+      - '(?i)\bunited states\b'
       - '\bUSA\b'
-      - '\bU\.S\.A?\.?\b'
-      - '\bRemote\s*[-,(]?\s*US\b'
-      - ',\s*(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b'
+      - '\bUS\b'
+      - '\bU\.S\.'
+      - '\bPuerto Rico\b'   # US territory
+      - '\b(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming)\b'
+    # Countries and cities that override a state code or city match, e.g. "Pune, IN"
+    # (India), "Munich, DE" (Germany), "San Jose, Costa Rica".
+    not_us: '(?i)\b(canada|india|mexico(?<!new mexico)|brazil|argentina|colombia|chile|peru|costa rica|united kingdom|uk|england|ireland|germany|france|spain|portugal|italy|netherlands|poland|romania|bulgaria|hungary|czech|serbia|greece|ukraine|sweden|switzerland|austria|israel|singapore|malaysia|philippines|vietnam|thailand|indonesia|china|japan|korea|taiwan|australia|south africa|pune|bengaluru|bangalore|hyderabad|chennai|mumbai|delhi|noida|gurgaon|gurugram|kolkata|stuttgart|munich|münchen|berlin|frankfurt|hamburg|tel aviv|london|paris|toronto|vancouver|montreal|shanghai|beijing|shenzhen|tokyo|seoul)\b'
+    # Matched as ", XX" not followed by another comma part, e.g. "Austin, TX" but not
+    # "Chennai, TN, India".
+    state_codes: [AL, AK, AZ, AR, CA, CO, CT, DE, DC, FL, GA, HI, ID, IL, IN, IA, KS, KY,
+                  LA, ME, MD, MA, MI, MN, MS, MO, MT, NE, NV, NH, NJ, NM, NY, NC, ND, OH,
+                  OK, OR, PA, RI, SC, SD, TN, TX, UT, VT, VA, WA, WV, WI, WY]
+    # US cities that often appear without a state, e.g. "San Francisco", "NYC".
+    cities: [San Francisco, Bay Area, Silicon Valley, Seattle, Palo Alto, Mountain View,
+             Menlo Park, Redwood City, San Mateo, Santa Clara, Sunnyvale, San Jose, Cupertino,
+             Oakland, Berkeley, Los Angeles, San Diego, Boston, NYC, Chicago, Austin, Dallas,
+             Houston, Denver, Boulder, Atlanta, Miami, Charlotte, Pittsburgh, Philadelphia, Raleigh,
+             Salt Lake City, Redmond, Bellevue, Portland, Phoenix, Minneapolis, Detroit,
+             Nashville, Arlington, Reston, McLean]
+    # A location that only says "Remote" (no country). Not counted as US for now.
+    remote_unspecified: '(?i)^\s*(fully\s+)?remote\s*$'
+    # Strings with no place in them, e.g. Workday's "2 Locations". Not counted as US.
+    placeholder: '(?i)^\s*(\d+\s+locations|multiple locations|various locations|hybrid|on-?site|any location)\s*$'
+    # Workday shows e.g. "2 Locations" instead of the places, but its job URL holds the
+    # primary location (".../job/Seattle-WA-USA/..."). For postings whose locations are
+    # only placeholders, that URL part is classified instead (hyphens read as spaces,
+    # state codes as separate upper-case words).
+    url_location:
+      sources: [workday]
+      pattern: '/job/([^/]+)/'
+
+extract:
+  review:
+    date: 2026-10-31      # a date on which all sources are present
+    top_n: 200
+    sample_size: 200
+    seed: 7375
+    # Titles that match this but no include pattern are listed as possible misses.
+    near_miss: '(?i)\b(engineer|developer|programmer|technical staff|scientist|architect|swe|sde|mts)\b'
 
 ai:
   EMBED_MODEL: text-embedding-3-small
   EMBED_DIM: 1536
+
+trends:
+  # Sources present for the whole period; headline trend series use only these
+  # (docs/design.md section 6). Search, graph and company views use all sources.
+  headline_sources: [greenhouse, lever, ashby]
 
 thresholds:
   # Prevalence is published only when the denominator is at least this many postings;
@@ -58,4 +124,6 @@ paths:
   data_dir: data
   profiling_dir: data/profiling
   exchange_dir: data/exchange
+  extract_dir: data/extract
+  staging_db: data/staging.duckdb
   profiling_report: docs/profiling.md
