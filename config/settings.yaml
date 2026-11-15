@@ -102,8 +102,17 @@ extract:
     near_miss: '(?i)\b(engineer|developer|programmer|technical staff|scientist|architect|swe|sde|mts)\b'
 
 ai:
+  # Azure OpenAI deployment names (docs/azure.md). Endpoint and key are in .env.
   EMBED_MODEL: text-embedding-3-small
   EMBED_DIM: 1536
+  CHAT_MODEL: gpt-5-mini   # reasoning model: use max_completion_tokens and reasoning_effort
+  API_VERSION: "2024-10-21"
+
+azure:
+  # Names only; endpoints and keys are in .env / GitHub Secrets (docs/azure.md).
+  nosql_database: jobmarket
+  gremlin_database: jobmarket
+  gremlin_graph: skill_graph
 
 trends:
   # Sources present for the whole period; headline trend series use only these

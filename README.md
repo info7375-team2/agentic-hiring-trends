@@ -7,6 +7,7 @@
 - [AGENTS.md](AGENTS.md): working rules, ownership, repository layout and conventions
 - [docs/design.md](docs/design.md): authoritative design (data source, scope dates, pipeline stages, data model, business rules)
 - [docs/data_contract.md](docs/data_contract.md): files exchanged between the pipeline and AI services / graph
+- [docs/azure.md](docs/azure.md): Azure resources, access, secrets, Northeastern policies, and who creates what
 - [docs/](docs/): results such as `docs/profiling.md`
 
 ## Setup
@@ -20,7 +21,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Then edit `.env` and set at least `HF_TOKEN` (a Hugging Face **read** token from https://huggingface.co/settings/tokens). Without it, requests are anonymous and quickly rate-limited. Non-secret settings (dates, filters, model names, thresholds) are in `config/settings.yaml`.
+Then edit `.env`. The Cosmos DB, Gremlin and Azure OpenAI values come from the Azure portal (see [docs/azure.md](docs/azure.md), section 4). For the pipeline, set at least `HF_TOKEN` (a Hugging Face **read** token from https://huggingface.co/settings/tokens). Without it, requests are anonymous and quickly rate-limited. Non-secret settings (dates, filters, model names, thresholds) are in `config/settings.yaml`.
 
 ## Run snapshot profiling
 
