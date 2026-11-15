@@ -12,8 +12,11 @@ scope:
     start_date: 2026-04-17   # inclusive
     end_date: 2026-10-31     # inclusive
   incremental_start_date: 2026-11-01
-  # Month-over-month series from April 2026 uses postings first seen after this date;
-  # earlier months use posted_at and are marked partial (design.md section 6).
+  # Snapshot dates above are crawl dates, not posting dates: postings of any posted_at
+  # year (2023, 2024, 2025, ...) are kept as long as they were still open in a snapshot.
+  # The cutoff below filters nothing. It only defines the 2026 month-over-month series:
+  # from April 2026 that series counts postings first seen after this date (true new
+  # postings); earlier months use posted_at and are marked partial (design.md section 6).
   mom_first_seen_cutoff: 2026-04-17
 
 filters:

@@ -18,14 +18,23 @@ Condensed from the P2 architecture design document. This file is the reference f
     - Repeated scrape runs: a few dates hold several Parquet files per source, occasionally with different metadata between runs. Resolve differing values with a deterministic rule.
     - Rippling: one row per location for multi-location postings (same title and URL, different `locations`). Merge the `locations` of all rows into one list before the US filter.
     - SmartRecruiters: occasional exact duplicate rows; drop them.
+  - Old `posted_at` values: about 3,100 SmartRecruiters postings from staffing agencies (e.g. `sonsoftinc`, `usm2`, `atriagroupllc`) carry `posted_at` dates from 2012–2017 while still open in 2026, i.e. long-running re-posted listings, not real 2012–2017 demand. Postings with `posted_at` before 2023 are outside the yearly comparison.
+  - Workday has no usable `posted_at` (all NULL after S1); its postings fall back to `first_seen_date` (from 2026-09-26) and so never appear in 2023–2025.
   - The schema changes over time: e.g. `updated_at` is absent from older partitions. Multi-date reads need `read_parquet(..., union_by_name=true)`. `posted_at` is stored as a string and must be parsed.
-- Performance: do not select `description_html` in profiling or counting queries. A Hugging Face read token (`HF_TOKEN`) can be registered in DuckDB with `CREATE SECRET hf (TYPE HUGGINGFACE, TOKEN ...)`.
+  - Daily counts are not perfectly smooth: the level can step after a snapshot gap (US SWE postings of Greenhouse, Lever and Ashby rose about 7% on 2026-07-22, right after the 2026-07-09 → 07-18 gap) and single days can dip and recover the next day (e.g. 2026-08-03, 2026-10-22). Treat one-day changes with care in trends.
+- Performance:
+  - `description_html` is about 95% of the file bytes (2026-10-31: Greenhouse about 153 MB, Workday about 81 MB, Lever about 13 MB for that column alone). Do not select it in profiling, counting or S1 queries; read it only for the dates and postings that need it.
+  - Files have few, large row groups (1–16 per file), so filtering by `id` does not reduce the download: reading the description of any posting on a date costs about the whole column for that date and source.
+  - The full S1 read of the initial-load range without descriptions takes about 25 minutes. Hugging Face allows about 5,000 file requests per 5 minutes per token; on HTTP 429 the pipeline waits for `Retry-After` and retries (`etl/common.py`).
+  - A Hugging Face read token (`HF_TOKEN`) is registered in DuckDB with `CREATE SECRET hf (TYPE HUGGINGFACE, TOKEN ...)`.
 
 ## 2. Scope and dates
 
 - Initial load: snapshots **2026-04-17 → 2026-10-31** (inclusive).
 - Daily incremental refresh (GitHub Actions) starts with the **2026-11-01** snapshot.
 - Only US software-engineering postings are kept; filtering happens in the pipeline.
+- **Snapshot dates are crawl dates, not posting dates.** No posting is dropped because of its `posted_at`: a posting from 2023, 2024 or 2025 is kept if it was still open in at least one snapshot. These older postings are what the 2023 / 2024 / 2025 vs 2026 comparison uses (section 6). Posting dates come from `posted_at`, else `first_seen_date`.
+- US SWE postings in the initial load by `posted_at` year (73,050 postings; in brackets: Greenhouse + Lever + Ashby): 2023: 427 (380), 2024: 809 (711), 2025: 6,253 (5,917), 2026: 59,287 (41,257), before 2023: 3,432, no `posted_at`: 2,842 (all Workday).
 - All dates live in `config/settings.yaml`.
 
 ## 3. Architecture
@@ -49,7 +58,9 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 ## 5. Data model
 
-**DuckDB staging (local only):** `snapshot_job` (PK `date` + `id`; S1 output, source fields plus `location_basis`), `extract_stats` (PK `date` + `source`; row counts per filter step), `stg_job` (PK `job_id`), `skill_dictionary` (PK `skill_id`; `skill_name`, `category_id`, `is_ai_skill`, `regex_pattern`), `job_skill` (PK `job_id` + `skill_id`).
+**Ids:** `job_id` = the source `id` (`{source}:{slug}:{native_id}`); `company_id` = `{source}:{source_slug}`.
+
+**DuckDB staging (local only, `data/staging.duckdb`):** `snapshot_job` (PK `date` + `id`; S1 output, source fields plus `location_basis`), `extract_stats` (PK `date` + `source`; row counts per filter step), `stg_job` (PK `job_id`), `skill_dictionary` (PK `skill_id`; `skill_name`, `category_id`, `is_ai_skill`, `regex_pattern`), `job_skill` (PK `job_id` + `skill_id`).
 
 **Cosmos DB for NoSQL (database `jobmarket`):**
 
@@ -79,13 +90,16 @@ Condensed from the P2 architecture design document. This file is the reference f
   1. US by name: "United States", "USA", "US", "U.S.", a state name, or Puerto Rico.
   2. Non-US override: listed countries and cities, e.g. "Pune, IN" or "Munich, DE" (state codes that are also country codes).
   3. US by ", XX" state code (not followed by another comma part, so "Chennai, TN, India" is not US) or by a listed US city ("San Francisco", "NYC", …).
-  4. Otherwise non-US. A location of only "Remote" or a placeholder (e.g. Workday "2 Locations") is not US.
+  4. Otherwise non-US. A location of only "Remote" or a placeholder (e.g. Workday "2 Locations") is not US. "Remote"-only postings (about 3.6% of the US result on 2026-10-31) are excluded for now and may be revisited.
   - Workday postings that list only placeholders use the primary location from the job URL (`.../job/Seattle-WA-USA/...`); `snapshot_job.location_basis` is then `apply_url`.
 - **Role family** (from title, first match wins): ML/AI → Data → DevOps/SRE/Platform → Mobile → Frontend → Full-stack → Backend → General SWE.
 - **Seniority** (from title): Intern/Co-op → Intern; New Grad, Graduate, Entry, Junior, Associate, "Engineer I" → Entry; "Engineer II" → Mid; Senior, Sr., Lead, "Engineer III" → Senior; Staff, Principal, Distinguished, "Engineer IV/V" → Staff+; otherwise sent to the LLM step (Unknown if still unclear).
 - **Skill ambiguity:** "agent" only as AI/LLM/autonomous agent(s) or "agentic"; "MCP" only with "Model Context Protocol" or "MCP server/client"; "Go" only as "Golang" or in a language list; "Copilot" only as GitHub Copilot or in a coding-tool context.
 - A skill counts once per posting; a skill belongs to exactly one category.
 - Prevalence is published only when the denominator is at least 30 postings (otherwise roll up to a longer period). Co-occurrence pairs need at least 5 shared postings per period. Confidence intervals: Wilson 95%.
-- Month-over-month series from April 2026 uses postings first seen after 2026-04-17; earlier months use `posted_at` and are marked partial.
+- **Month assignment:** a posting belongs to the month of `posted_at`, or of `first_seen_date` when `posted_at` is missing (`posted_month`).
+- **Month-over-month in 2026:** from April 2026 the series uses postings first seen after 2026-04-17 (true new postings; postings already open on 2026-04-17 have an unknown start); January–March 2026 uses `posted_at` and is marked partial. The series extends to the latest complete month as new snapshots arrive.
+- **2023 / 2024 / 2025 vs 2026:** yearly buckets by posting year, shown as prevalence (%) with Wilson 95% intervals, never raw counts. Survivorship: snapshots start 2026-04-17, so an older posting is included only if it was still open in 2026; describe these buckets as "postings still open in 2026, by posting year". Buckets are small (2023: 427 US SWE postings), so segment-level cells often fall under the 30-posting threshold and roll up to the year.
+- **Seniority mix over time:** only postings first seen from April 2026 on, because senior roles stay open longer and are over-represented among older surviving postings.
 - **Trend population:** headline trend series (skill and category prevalence over time) use only the sources present for the whole period: Greenhouse, Lever and Ashby (`trends.headline_sources` in `config/settings.yaml`). Search, the graph and company views use all sources. The app marks 2026-09-26, when the other sources start.
-- **Conflicting values within one snapshot:** when one `id` has several rows in the same snapshot, each field takes its most common value across those rows, ties broken by the smallest value (alphabetical). Exception: `locations` is the union of all rows' locations (needed for Rippling's one-row-per-location format). Exact duplicate rows are dropped first.
+- **Conflicting values within one snapshot:** when one `id` has several rows in the same snapshot, each field takes its most common non-null value across those rows (NULL only when all rows are NULL), ties broken by the smallest value (alphabetical). Exception: `locations` is the union of all rows' locations (needed for Rippling's one-row-per-location format). Exact duplicate rows are dropped first.

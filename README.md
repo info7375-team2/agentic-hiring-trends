@@ -27,12 +27,13 @@ Then edit `.env` and set at least `HF_TOKEN` (a Hugging Face **read** token from
 ```bash
 python -m etl.profiling                                  # initial-load range from config/settings.yaml
 python -m etl.profiling --start 2026-10-01 --end 2026-10-07   # custom range, for a quick check
+python -m etl.profiling --check-duplicates               # also check duplicate ids on every date
 ```
 
-The script reads only the partition columns (`date`, `source`), never `description_html`. It writes:
+Row counts read only the partition columns (`date`, `source`); the duplicate check also reads light metadata columns (`id`, `title`, `locations`, …). `description_html` is never read. It writes:
 
-- `data/profiling/*.csv` (git-ignored): date summary, missing dates, rows per date, per source, and per date and source
-- `docs/profiling.md`: short summary for the team
+- `data/profiling/*.csv` (git-ignored): date summary, missing dates, rows per date, per source, and per date and source, and the duplicate check
+- `docs/profiling.md`: short summary for the team (regenerated on each run; a short custom range overwrites it)
 
 ## Extract and filter snapshots (S1)
 

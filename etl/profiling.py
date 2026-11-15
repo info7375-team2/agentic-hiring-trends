@@ -2,14 +2,13 @@
 
 Reports the available snapshot dates (MIN/MAX, distinct count, missing dates in the
 initial-load range), row and file counts per date and per source, and optionally a
-duplicate check on partitions that hold more than one file. Row counts use only the
-partition columns; the duplicate check reads light metadata columns. `description_html`
-is never read.
+duplicate-id check on every date in the range. Row counts use only the partition columns;
+the duplicate check reads light metadata columns. `description_html` is never read.
 
 Run:
     python -m etl.profiling                      # initial-load range from settings
     python -m etl.profiling --start 2026-10-01 --end 2026-10-07
-    python -m etl.profiling --check-duplicates   # also inspect multi-file partitions
+    python -m etl.profiling --check-duplicates   # also check duplicate ids on every date
 """
 
 from __future__ import annotations

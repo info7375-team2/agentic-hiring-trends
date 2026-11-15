@@ -1,6 +1,8 @@
 # Data Contract
 
-Files exchanged between the data pipeline (Sisi) and AI services / graph (Ruoxuan). Location: `data/exchange/` (git-ignored). Format: Parquet. Ids follow `docs/design.md`.
+Files exchanged between the data pipeline (Sisi) and AI services / graph (Ruoxuan). Location: `data/exchange/` (git-ignored). Format: Parquet. Ids follow `docs/design.md`: `job_id` is the source posting `id` (`{source}:{slug}:{native_id}`).
+
+Posting files cover the pipeline's population: US software-engineering postings from all sources, one row per `job_id` (filters in `docs/design.md` section 6). Data scientists and "Remote"-only postings are not included.
 
 | File | Producer → Consumer | Columns |
 |---|---|---|
