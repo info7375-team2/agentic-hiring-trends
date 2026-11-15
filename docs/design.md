@@ -41,7 +41,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 - **Local (initial load and development):** Python ETL pipeline (DuckDB + pandas + NetworkX) → DuckDB staging file → cleaned JSON/Parquet → Cosmos DB Emulator for tests → Azure.
 - **GitHub Actions:** runs the same pipeline daily in incremental mode (newest snapshot → diff against active ids in Cosmos DB → upsert).
-- **Azure:** Cosmos DB for NoSQL (documents + vector + full-text index), Cosmos DB for Gremlin (skill graph), Azure OpenAI (embeddings, GPT model).
+- **Azure:** Cosmos DB for NoSQL (documents + vector + full-text index; free tier), Cosmos DB for Gremlin (skill graph; serverless), Azure OpenAI (embeddings: `text-embedding-3-small`; chat: `gpt-5-mini`, which replaces the planned gpt-4o-mini because new gpt-4o-mini deployments are no longer accepted). Resource names, regions, access and setup rules: `docs/azure.md`.
 - **Consumption:** Streamlit app — trend dashboard, hybrid job search, AI agent that uses SQL, hybrid search and Gremlin traversals.
 
 ## 4. Pipeline stages
@@ -52,7 +52,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 | S2 Merge snapshots | `stg_job`: one row per `id`; `first_seen_date` = MIN(date), `last_seen_date` = MAX(date), earliest non-null `description_html`, MIN(`posted_at`) |
 | S3 Clean | HTML → text, entities decoded, whitespace normalized; `company_name` (readable `source_slug`); `posted_month` (YYYY-MM from `posted_at`, else `first_seen_date`); cross-source dedup hash |
 | S4 Classify | `job_skill`; `role_family`; title-based `seniority` |
-| S5 Embed | Embeddings and LLM seniority (AI services) |
+| S5 Embed | Embeddings and LLM seniority (AI services; parallel standard calls, no Batch API for `gpt-5-mini`) |
 | S6 Aggregate | `skill_trends`, `category_trends`, co-occurrence pairs, company–skill and role–skill counts, graph metrics |
 | S7 Load | Cosmos DB for NoSQL and Gremlin |
 

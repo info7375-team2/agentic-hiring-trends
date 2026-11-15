@@ -1,0 +1,105 @@
+# Azure Guide
+
+How the project's Azure resources are set up, how to reach them, and who creates what next. Status as of 2026-11-14. Data model and business rules stay in `docs/design.md`; this file covers the cloud side only.
+
+## 1. Resources
+
+All resources are in the **Azure for Students** subscription (`adb222db-00d9-4a91-b764-7f70656ce063`, Northeastern tenant), resource group **`rg-agentic-hiring`**.
+
+| Resource | Type | Region | Settings | Status |
+|---|---|---|---|---|
+| `cosmos-agentic-hiring-nosql` | Cosmos DB for NoSQL | West US | Provisioned throughput, **free tier on** (1000 RU/s + 25 GB free), total account throughput limited to 1000 RU/s, vector search and full-text search enabled | Account ready; no database yet (section 5) |
+| `cosmos-agentic-hiring-graph` | Cosmos DB for Apache Gremlin | West US | **Serverless** (pay per request; free tier is not available for serverless, and only one free-tier account is allowed per subscription) | Database `jobmarket`, graph `skill_graph`, partition key `/pk` created |
+| `aoai-agentic-hiring` | Azure OpenAI | North Central US | Standard S0 | Deployments below |
+| `budget-agentic-hiring` | Cost Management budget | — | US$25 per month, alerts at 50 / 80 / 100 % | Active |
+
+Azure OpenAI deployments:
+
+| Deployment | Model | Type | Rate limit | Retires |
+|---|---|---|---|---|
+| `text-embedding-3-small` | text-embedding-3-small v1 | GlobalStandard | 150K tokens/min | 2028-02-09 |
+| `gpt-5-mini` | gpt-5-mini 2025-08-07 | GlobalStandard | 200K tokens/min | 2027-07-13 |
+
+**Change from the P2 design: the chat model is `gpt-5-mini`, not `gpt-4o-mini`.** Azure no longer accepts new gpt-4o-mini deployments (`ServiceModelDeprecating`), the student subscription has no quota for gpt-5.4-mini, and o3-mini / o4-mini retire on 2026-11-19. gpt-5-mini has no Batch deployment type in this region, so LLM seniority uses normal parallel calls instead of the Batch API. It is a reasoning model: calls use `max_completion_tokens` and `reasoning_effort` (no `temperature`).
+
+## 2. Access
+
+Both members have access: Ruoxuan is Owner of the subscription, Sisi is **Contributor** on `rg-agentic-hiring` (create and manage resources, read keys; cannot change access).
+
+To find everything:
+
+1. Sign in at https://portal.azure.com with the Northeastern account.
+2. If the subscription filter hides it, open the gear icon → **Directories + subscriptions** and tick **Azure for Students**.
+3. Search **Resource groups** → `rg-agentic-hiring`. All resources above are listed there.
+4. Keys: open a resource → **Settings → Keys** (Cosmos) or **Resource Management → Keys and Endpoint** (Azure OpenAI).
+5. Azure OpenAI deployments: resource → **Go to Foundry portal** → Deployments, or the CLI command in section 3. Do not accept the Foundry prompt to "Create a project": it creates an extra resource in a region the policy blocks, and we do not need one.
+
+## 3. Northeastern policies and pitfalls
+
+- **Allowed regions only:** `westus`, `northcentralus`, `francecentral`, `norwayeast`, `belgiumcentral`. Anything else (e.g. East US 2, West US 3) is denied with `RequestDisallowedByPolicy`.
+- **Required tags** (`nuroot-tagging-initiative`) on every new resource: `Owner` = your Northeastern email, `IaC managed` = `false`. `Cost Center` may be empty on a resource group and can be left out on resources. Databases and containers inside an account need no tags.
+- **Check the result, not the form.** "Validation passed" does not mean created: a policy can still deny the create. Confirm with the notification bell or **Activity log**.
+- **Cloud Shell defaults to the wrong subscription** ("SPS Shared Services"), which shows up as `AuthorizationFailed`. Run this first in every Cloud Shell session:
+
+  ```bash
+  az account set --subscription adb222db-00d9-4a91-b764-7f70656ce063
+  az cognitiveservices account deployment list -g rg-agentic-hiring -n aoai-agentic-hiring -o table
+  ```
+
+- A `deployIfNotExists` policy modifies new Cosmos accounts after creation. Checked on both accounts: key authentication and key-based database/container creation stay enabled, public network access is on with no IP rules.
+- Creating the Gremlin database in the portal's Data Explorer failed with a generic error; the Azure CLI worked (`az cosmosdb gremlin database create` / `az cosmosdb gremlin graph create`). If Data Explorer fails, use the CLI or the Python SDK.
+
+## 4. Secrets
+
+| Variable | Used by | Source |
+|---|---|---|
+| `HF_TOKEN` | pipeline | Hugging Face read token |
+| `COSMOS_ENDPOINT`, `COSMOS_KEY` | pipeline, app | `cosmos-agentic-hiring-nosql` → Keys (URI, read-write primary key) |
+| `GREMLIN_ENDPOINT`, `GREMLIN_KEY` | graph, app | `cosmos-agentic-hiring-graph` → Keys (Gremlin endpoint `wss://…:443/`, primary key) |
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY` | AI services, agent | `aoai-agentic-hiring` → Keys and Endpoint |
+
+- Local runs read `.env` (git-ignored; copy `.env.example`). GitHub Actions reads **repository Actions secrets** with the same names (Settings → Secrets and variables → Actions); the Cosmos, Gremlin and Azure OpenAI ones are already added.
+- Non-secret names (deployments, databases, API version) live in `config/settings.yaml` under `ai` and `azure`.
+
+## 5. Who creates what, and in which order
+
+Accounts and model deployments are done. Inside the accounts, each owner creates the objects their own code writes to (`AGENTS.md`, P2.5 plan):
+
+| Object | Owner | When |
+|---|---|---|
+| NoSQL database `jobmarket` and its 6 containers | Sisi | Before the Emulator test load (P3, Nov 23–29) |
+| Gremlin database `jobmarket`, graph `skill_graph` | Ruoxuan | Done |
+| Embeddings, LLM seniority (`data/exchange/` Parquet, `docs/data_contract.md`) | Ruoxuan | Sample data now; full run after `cleaned_postings.parquet` exists |
+| Graph vertices and edges files | Sisi | After S6 aggregates |
+| Graph load into `skill_graph` | Ruoxuan | After the vertices and edges files exist |
+
+Order of the data flow:
+
+1. Sisi creates the NoSQL database and containers (settings below), tests on the Emulator, then on Azure.
+2. Sisi loads `jobs` without `embedding`; Ruoxuan writes `embeddings.parquet`; Sisi upserts the `embedding` field (job documents do not wait for embeddings).
+3. Ruoxuan writes `llm_seniority.parquet` from `needs_llm_seniority.parquet`; Sisi merges it into `jobs.seniority`.
+4. Sisi writes `graph_vertices.parquet` / `graph_edges.parquet`; Ruoxuan loads them into Gremlin.
+
+### NoSQL database and containers
+
+Containers and their partition keys are in `docs/design.md` section 5. Points that matter on Azure:
+
+- **Stay within 1000 RU/s in total, or the account stops being free.** The account limit is set to 1000 RU/s, so a create that goes over is rejected instead of billed. Suggested split:
+  - `jobs`: **dedicated 400 RU/s** (largest container; vector and full-text indexes; most writes).
+  - database `jobmarket`: **shared 600 RU/s** for `companies`, `skills`, `skill_categories`, `skill_trends`, `category_trends` (created without their own throughput).
+  - This also avoids depending on vector indexes in a shared-throughput container, which earlier versions of Cosmos DB did not support.
+- **`jobs` must be created with its vector embedding policy, full-text policy and indexing policy in the same create call.** The vector embedding policy cannot be changed later; a mistake means deleting and recreating the container. Settings: `/embedding`, float32, 1536 dimensions, cosine, `diskANN` index; full-text path `/description_text` (`en-US`) with a full-text index; `/embedding/*` excluded from the range index (`docs/design.md` section 5).
+- `create_database_if_not_exists` / `create_container_if_not_exists` with the account key work on this account (no policy blocks them), so the same code can set up the Emulator and Azure.
+- At 400 RU/s, loading roughly 73,000 job documents takes on the order of an hour; use bulk or batched upserts with retries on HTTP 429.
+
+## 6. Verified
+
+On 2026-11-14, from a local Python 3.12 environment with `.env`:
+
+- NoSQL: connected to `cosmos-agentic-hiring-nosql` (West US, no databases yet); CLI confirms free tier and the `EnableNoSQLVectorSearch` and `EnableNoSQLFullTextSearchPreviewFeatures` capabilities.
+- Gremlin: added, read and dropped a test vertex in `skill_graph` (`gremlinpython`, GraphSON v2 serializer, username `/dbs/jobmarket/colls/skill_graph`); the graph is empty again.
+- Azure OpenAI: `text-embedding-3-small` returned a 1536-dimension vector; `gpt-5-mini` returned valid JSON for a years-of-experience prompt (`api_version` 2024-10-21).
+
+## 7. Cost
+
+Credit: US$100 for 12 months (Azure for Students; balance in the portal's **Education** hub). Expected spend stays far below it: NoSQL free, Gremlin serverless and Azure OpenAI pay per use (embeddings and seniority a few dollars). Do not add databases or containers with extra throughput, and delete any test resources created outside `rg-agentic-hiring`.

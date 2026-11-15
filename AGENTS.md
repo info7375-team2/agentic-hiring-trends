@@ -13,6 +13,7 @@ A data pipeline turns the daily job-board snapshots of the Hugging Face dataset 
 |---|---|
 | `docs/design.md` | Authoritative design: data source facts, scope dates, pipeline stages, data model, business rules |
 | `docs/data_contract.md` | Files and fields exchanged between the two work areas |
+| `docs/azure.md` | Azure resources, access, secrets, policies and setup order |
 
 If code and these documents disagree, raise it with the team and update the document in the same pull request.
 
