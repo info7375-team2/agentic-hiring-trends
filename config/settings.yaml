@@ -112,6 +112,10 @@ ai:
   # Azure OpenAI deployment names (docs/azure.md). Endpoint and key are in .env.
   EMBED_MODEL: text-embedding-3-small
   EMBED_DIM: 1536
+  # Inputs per embeddings request, and a character cap per input that keeps it under the
+  # model's 8191-token limit (about 3+ characters per token for English job text).
+  EMBED_BATCH_SIZE: 32
+  EMBED_MAX_CHARS: 24000
   CHAT_MODEL: gpt-5-mini   # reasoning model: use max_completion_tokens and reasoning_effort
   API_VERSION: "2024-10-21"
 
