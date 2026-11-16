@@ -6,7 +6,7 @@ simple rule and writes, under `data/pilot/` (never `data/exchange/`):
 
 - `cleaned_postings.parquet`: `job_id`, `title`, `description_text` (empty string when there
   is no description), `company_name`, `department`; all postings, as agreed for S3
-  (`docs/data_contract.md`). `company_name` is the source slug until S3 sets real names.
+  (`docs/data_contract.md`). `company_name` is a stand-in (source slug; Workday tenant) until S3 sets real names.
 - `jobs_sample.parquet`: the same sample plus postings without a description, with the job
   fields the search pilot loads into Cosmos DB (`description_text` is NULL when missing).
 
@@ -101,7 +101,9 @@ def main() -> None:
     df["description_text"] = df["description_html"].map(html_to_text)
     df = df.drop(columns="description_html")
     df["company_id"] = df["source"] + ":" + df["source_slug"]
-    df["company_name"] = df["source_slug"]
+    # Stand-in name until S3 sets real ones. Workday slugs are "tenant/wdN/site", e.g.
+    # "nvidia/wd5/nvidiaexternalcareersite"; the tenant is the company.
+    df["company_name"] = df["source_slug"].where(df["source"] != "workday", df["source_slug"].str.split("/").str[0])
     logger.info(
         "Active postings: %d, with description text: %d",
         len(df), df["description_text"].notna().sum(),
