@@ -32,7 +32,7 @@ Run the modules from the project root with the virtual environment active. Each 
 | 0 (optional) | Profiling | `python -m etl.profiling` | Hugging Face dataset (no descriptions) | `data/profiling/`, `docs/profiling.md` |
 | 1 | S1 extract and filter | `python -m etl.extract` | Hugging Face dataset (no descriptions) | `snapshot_job`, `extract_stats` in `data/staging.duckdb` |
 | 2 | S2 merge snapshots | `python -m etl.merge` | `snapshot_job`, `extract_stats`; descriptions from Hugging Face | `stg_job`, `stg_job_description` in `data/staging.duckdb` |
-| 3 | S3 clean | `python -m etl.clean` | `stg_job`, `stg_job_description` | `clean_job_text`, `clean_job` in `data/staging.duckdb`; `data/exchange/cleaned_postings.parquet` |
+| 3 | S3 clean | `python -m etl.clean` | `stg_job`, `stg_job_description` | `clean_job_text`, `clean_job`, `clean_excluded` in `data/staging.duckdb`; `data/exchange/cleaned_postings.parquet` |
 
 Later stages (S4 classify onward) are added here as they are built. Every step is safe to re-run.
 
@@ -87,7 +87,7 @@ python -m etl.clean --rebuild  # convert every description again (after changing
 python -m etl.clean --sample 3 # print 3 converted descriptions per source; writes nothing
 ```
 
-Requires S2 first. Turns each `description_html` into plain text (`clean_job_text`; about 1 minute for the initial load, then only new or changed descriptions), and rebuilds `clean_job`: one row per posting with cleaned `title` and `department`, `company_name`, `posted_month`, `description_text` and the duplicate flag `duplicate_of`. It logs checks (no HTML tags or entities left, every posting present) and writes `data/exchange/cleaned_postings.parquet` for AI services ([docs/data_contract.md](docs/data_contract.md)). Company display names can be corrected in `clean.company_name_overrides` in `config/settings.yaml`. Rules: [docs/design.md](docs/design.md) section 6.
+Requires S2 first. Turns each `description_html` into plain text (`clean_job_text`; about 1 minute for the initial load, then only new or changed descriptions), and rebuilds `clean_job`: one row per posting (test and demo postings are left out and listed in `clean_excluded`) with cleaned `title` and `department`, `company_name`, `posted_month`, `description_text` and the duplicate flag `duplicate_of`. It logs checks (no HTML tags or entities left, every posting present) and writes `data/exchange/cleaned_postings.parquet` for AI services ([docs/data_contract.md](docs/data_contract.md)). Company display names can be corrected in `clean.company_name_overrides` in `config/settings.yaml`. Rules: [docs/design.md](docs/design.md) section 6.
 
 ## Daily update
 

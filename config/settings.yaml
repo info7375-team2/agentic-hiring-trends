@@ -112,6 +112,24 @@ clean:
   # HTML-to-text conversion runs in parallel processes, a batch of postings at a time.
   workers: 6
   batch_size: 4000
+  # Text shorter than this counts as no description (placeholders such as "TBD",
+  # "Description here" or the title repeated); same rule as the AI services pilot.
+  min_description_chars: 50
+  # Test and demo postings are left out of clean_job (listed in clean_excluded). Python
+  # regular expressions, case-insensitive; description patterns are matched against the
+  # first 300 characters of the text. "Software Engineer in Test" and "Test Automation
+  # Engineer" stay (no pattern matches).
+  test_posting:
+    title_patterns:
+      - '\btest req\b'
+      - '\bdo not apply\b'
+      - '^test\s*[-:|]'      # "TEST - Software Engineer", not "Test Automation Engineer"
+    description_patterns:
+      - '^\W*test\W*$'
+      - '\bthis is a test (job|requisition|posting)\b'
+      - '\btest job board\b'
+      - '\bdemo job post\b'
+      - '\bthis is a sample\b.{0,40}\bjob\b'
   # Display names where the readable slug is wrong or unclear, keyed by `source:tenant`
   # (the slug up to the first "/", so all Workday sites of one company match). Other
   # companies get their slug with separators turned into spaces and words capitalized.

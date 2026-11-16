@@ -5,7 +5,12 @@ Rules (docs/design.md sections 4 and 6):
   entity-escaped (`&lt;p&gt;`) and Workday double-escapes some entities (`&amp;#xa;`), so the
   HTML is unescaped first when it holds no tags, and the text is unescaped until it stops
   changing. Block elements become line breaks, list items start with "- ", whitespace is
-  collapsed and Unicode is NFKC-normalized. NULL when the posting has no description.
+  collapsed and Unicode is NFKC-normalized. NULL when the posting has no description or the
+  text is shorter than `clean.min_description_chars` (placeholders such as "TBD" or
+  "Description here"); those postings count as having no description.
+- Test postings (`clean.test_posting` patterns on the title or the start of the text, e.g.
+  "TEST REQ - DO NOT APPLY", "***DEMO JOB POST***") are left out of `clean_job` and listed in
+  `clean_excluded` with the pattern that matched.
 - `title` and `department`: entities decoded, whitespace collapsed.
 - `company_name`: readable `source_slug` (for Workday the tenant, the part before the first
   "/"), unless `clean.company_name_overrides` in config/settings.yaml names the company.
@@ -19,7 +24,7 @@ Rules (docs/design.md sections 4 and 6):
 
 Converting about 530 MB of HTML is the slow part (a few minutes), so texts are cached in
 `clean_job_text` and converted again only when the posting's `description_date` changes.
-`clean_job` is rebuilt on every run. The run ends by writing
+`clean_job` and `clean_excluded` are rebuilt on every run. The run ends by writing
 `data/exchange/cleaned_postings.parquet` (docs/data_contract.md).
 
 Run:
@@ -213,12 +218,15 @@ WITH base AS (
         n.company_name,
         clean_inline(j.title) AS title_clean,
         clean_inline(j.department) AS department_clean,
-        t.description_text,
-        t.description_text IS NOT NULL AS has_description,
+        CASE WHEN strlen(t.description_text) >= getvariable('min_description_chars')
+             THEN t.description_text END AS description_text,
+        coalesce(strlen(t.description_text) >= getvariable('min_description_chars'), false)
+            AS has_description,
         strftime(coalesce(j.posted_date, j.first_seen_date), '%Y-%m') AS posted_month
     FROM stg_job j
     JOIN company_names n ON n.company_id = j.source || ':' || j.source_slug
     LEFT JOIN clean_job_text t USING (job_id)
+    WHERE j.job_id NOT IN (SELECT job_id FROM clean_excluded)
 ),
 keyed AS (
     SELECT *,
@@ -263,8 +271,31 @@ ORDER BY job_id
 """
 
 
-def build_clean_job(con: duckdb.DuckDBPyConnection, overrides: dict[str, str]) -> int:
-    """Rebuild `clean_job` from `stg_job` and the text cache in one transaction."""
+def find_test_postings(con: duckdb.DuckDBPyConnection, rules: dict[str, list[str]]) -> pd.DataFrame:
+    """Postings whose title or start of text matches a test-posting pattern, with the reason."""
+    title_res = [re.compile(p, re.IGNORECASE) for p in rules.get("title_patterns", [])]
+    text_res = [re.compile(p, re.IGNORECASE) for p in rules.get("description_patterns", [])]
+    rows = con.execute(
+        "SELECT j.job_id, j.title, left(t.description_text, 300) FROM stg_job j "
+        "LEFT JOIN clean_job_text t USING (job_id) ORDER BY j.job_id"
+    ).fetchall()
+    found = []
+    for job_id, title, text in rows:
+        title = normalize_inline(title) or ""
+        reason = next((f"title: {r.pattern}" for r in title_res if r.search(title)), None)
+        if reason is None and text:
+            reason = next((f"description: {r.pattern}" for r in text_res if r.search(text.strip())), None)
+        if reason:
+            found.append((job_id, reason))
+    return pd.DataFrame(found, columns=["job_id", "reason"])
+
+
+def build_clean_job(con: duckdb.DuckDBPyConnection, cfg: dict) -> int:
+    """Rebuild `clean_excluded` and `clean_job` from `stg_job` and the text cache in one transaction."""
+    overrides = cfg.get("company_name_overrides") or {}
+    excluded = find_test_postings(con, cfg.get("test_posting") or {})
+    con.execute(f"SET VARIABLE min_description_chars = {int(cfg['min_description_chars'])}")
+    con.register("excluded_postings", excluded)
     companies = con.execute("SELECT DISTINCT source, source_slug FROM stg_job").fetchall()
     names = pd.DataFrame(
         [(f"{s}:{slug}", readable_company(s, slug, overrides)) for s, slug in companies],
@@ -273,6 +304,7 @@ def build_clean_job(con: duckdb.DuckDBPyConnection, overrides: dict[str, str]) -
     con.register("company_names", names)
     try:
         con.execute("BEGIN TRANSACTION")
+        con.execute("CREATE OR REPLACE TABLE clean_excluded AS SELECT * FROM excluded_postings ORDER BY job_id")
         con.execute(f"CREATE OR REPLACE TABLE clean_job AS {CLEAN_JOB_QUERY}")
         con.execute("ALTER TABLE clean_job ADD PRIMARY KEY (job_id)")
         con.execute("COMMIT")
@@ -281,8 +313,9 @@ def build_clean_job(con: duckdb.DuckDBPyConnection, overrides: dict[str, str]) -
         raise
     finally:
         con.unregister("company_names")
+        con.unregister("excluded_postings")
     rows = con.execute("SELECT count(*) FROM clean_job").fetchall()[0][0]
-    logger.info("Rebuilt clean_job: %d postings", rows)
+    logger.info("Rebuilt clean_job: %d postings (%d test postings left out)", rows, len(excluded))
     return rows
 
 
@@ -310,7 +343,9 @@ def export_cleaned_postings(con: duckdb.DuckDBPyConnection, path: Path) -> int:
 
 def check_clean_job(con: duckdb.DuckDBPyConnection) -> bool:
     checks = {
-        "one row per stg_job posting": "SELECT (SELECT count(*) FROM clean_job) = (SELECT count(*) FROM stg_job)",
+        "every stg_job posting is in clean_job or clean_excluded": (
+            "SELECT (SELECT count(*) FROM clean_job) + (SELECT count(*) FROM clean_excluded) = (SELECT count(*) FROM stg_job)"
+        ),
         "every description was converted": """
             SELECT count(*) = 0 FROM stg_job_description d JOIN clean_job c USING (job_id)
             WHERE d.description_html IS NOT NULL AND c.description_text IS NULL
@@ -376,7 +411,7 @@ def run_clean(rebuild: bool) -> None:
     con = duckdb.connect(str(project_path(settings["paths"]["staging_db"])))
     con.create_function("clean_inline", normalize_inline, ["VARCHAR"], "VARCHAR", null_handling="special")
     sync_text_cache(con, rebuild, cfg["workers"], cfg["batch_size"])
-    build_clean_job(con, cfg.get("company_name_overrides") or {})
+    build_clean_job(con, cfg)
     ok = check_clean_job(con)
     logger.info("clean_job by source:\n%s", clean_report(con))
     export_cleaned_postings(con, project_path(settings["paths"]["exchange_dir"]) / "cleaned_postings.parquet")
