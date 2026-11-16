@@ -37,6 +37,8 @@ etl/                        # data pipeline
 ai_services/                # embeddings and LLM calls
 graph/                      # Gremlin graph and graph analytics
 app/                        # Streamlit app
+shared/                     # code used by both areas, e.g. Cosmos id encoding (shared ownership)
+tests/                      # unit tests: python -m unittest discover tests
 notebooks/                  # exploration only
 data/                       # local data; never committed
 docs/                       # design, data contract, results

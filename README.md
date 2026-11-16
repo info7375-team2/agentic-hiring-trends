@@ -88,3 +88,36 @@ python -m etl.merge                                          # S2: rebuild stg_j
 ```
 
 A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
+
+## AI services and graph pilot
+
+Runs embeddings, hybrid search and the Gremlin graph on one snapshot before S3–S6 exist. Pilot files go to `data/pilot/` (git-ignored), never `data/exchange/`. Background and results: `ai_services/README.md`, `graph/README.md`.
+
+```bash
+# 1. One-day staging file: run S1 + S2 for one date, then keep the result as the pilot database
+python -m etl.extract --start 2026-10-31 --end 2026-10-31
+python -m etl.merge
+mkdir -p data/pilot && mv data/staging.duckdb data/pilot/staging_2026-10-31.duckdb
+
+# 2. Sample (314 postings) and embeddings
+python -m ai_services.pilot_sample
+python -m ai_services.embeddings --input data/pilot/cleaned_postings.parquet --output data/pilot/embeddings.parquet
+
+# 3. Hybrid search in a temporary Cosmos DB database `pilot` (400 RU/s)
+python -m ai_services.pilot_search load
+python -m ai_services.pilot_search query --text "Java developer"
+
+# 4. Skill graph in Gremlin `skill_graph`
+python -m graph.pilot_graph build
+python -m graph.load --vertices data/pilot/graph_vertices.parquet --edges data/pilot/graph_edges.parquet
+python -m graph.pilot_graph demo
+
+# Clean up (both must be done before the real P3 loads)
+python -m ai_services.pilot_search delete
+python -m graph.pilot_graph delete
+
+# Tests
+python -m unittest discover tests
+```
+
+Step 1 replaces `data/staging.duckdb`; skip it if that file holds a full load you want to keep, and run it in a separate checkout instead. Without `--input` / `--output` / `--vertices` / `--edges`, `ai_services.embeddings` and `graph.load` read and write `data/exchange/` (the real exchange files).
