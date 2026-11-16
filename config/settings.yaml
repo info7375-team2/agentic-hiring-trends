@@ -108,6 +108,31 @@ merge:
     # stg_job only; `python -m etl.merge --no-descriptions` does the same for one run.
     enabled: true
 
+clean:
+  # HTML-to-text conversion runs in parallel processes, a batch of postings at a time.
+  workers: 6
+  batch_size: 4000
+  # Display names where the readable slug is wrong or unclear, keyed by `source:tenant`
+  # (the slug up to the first "/", so all Workday sites of one company match). Other
+  # companies get their slug with separators turned into spaces and words capitalized.
+  company_name_overrides:
+    "greenhouse:andurilindustries": Anduril Industries
+    "greenhouse:spacex": SpaceX
+    "greenhouse:accenturefederalservices": Accenture Federal Services
+    "ashby:openai": OpenAI
+    "smartrecruiters:servicenow": ServiceNow
+    "smartrecruiters:sonsoftinc": Sonsoft Inc
+    "workday:capitalone": Capital One
+    "workday:bah": Booz Allen Hamilton
+    "workday:nvidia": NVIDIA
+    "workday:globalhr": RTX                # tenant name is generic; the site is RTX's
+    "workday:caci": CACI
+    "workday:ngc": Northrop Grumman
+    "workday:gdit": GDIT
+    "workday:generalmotors": General Motors
+    "workday:blueorigin": Blue Origin
+    "workday:hpe": HPE
+
 ai:
   # Azure OpenAI deployment names (docs/azure.md). Endpoint and key are in .env.
   EMBED_MODEL: text-embedding-3-small
