@@ -130,6 +130,15 @@ clean:
       - '\btest job board\b'
       - '\bdemo job post\b'
       - '\bthis is a sample\b.{0,40}\bjob\b'
+  # Manual review samples (python -m etl.review): A = kept postings, per source in proportion
+  # with a minimum; B = US postings on one snapshot whose title looks like engineering but
+  # that the SWE filter did not keep.
+  review:
+    sample_size: 200
+    min_per_source: 10
+    missed_sample_size: 100
+    missed_date: 2026-10-31
+    seed: 7375
   # Display names where the readable slug is wrong or unclear, keyed by `source:tenant`
   # (the slug up to the first "/", so all Workday sites of one company match). Other
   # companies get their slug with separators turned into spaces and words capitalized.

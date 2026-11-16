@@ -89,6 +89,15 @@ python -m etl.clean --sample 3 # print 3 converted descriptions per source; writ
 
 Requires S2 first. Turns each `description_html` into plain text (`clean_job_text`; about 1 minute for the initial load, then only new or changed descriptions), and rebuilds `clean_job`: one row per posting (test and demo postings are left out and listed in `clean_excluded`) with cleaned `title` and `department`, `company_name`, `posted_month`, `description_text` and the duplicate flag `duplicate_of`. It logs checks (no HTML tags or entities left, every posting present) and writes `data/exchange/cleaned_postings.parquet` for AI services ([docs/data_contract.md](docs/data_contract.md)). Company display names can be corrected in `clean.company_name_overrides` in `config/settings.yaml`. Rules: [docs/design.md](docs/design.md) section 6.
 
+### Manual review samples
+
+```bash
+python -m etl.review            # sample A (kept postings) and sample B (possibly missed), as CSV
+python -m etl.review --only a   # sample A only (local, seconds)
+```
+
+Writes `data/clean/review/sample_a_kept.csv` (200 postings from `clean_job`, per source) and `sample_b_missed.csv` (100 US postings of one snapshot whose title looks like engineering but that the SWE filter did not keep). Fill the blank columns with Y / N to measure filter precision, text quality and missed postings. Sizes, seed and date: `clean.review` in `config/settings.yaml`.
+
 ## Daily update
 
 New snapshots (from 2026-11-01) are added with the same modules, in order:
