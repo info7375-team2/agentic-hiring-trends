@@ -2,7 +2,7 @@
 
 Files exchanged between the data pipeline (Sisi) and AI services / graph (Ruoxuan). Location: `data/exchange/` (git-ignored). Format: Parquet. Ids follow `docs/design.md`: `job_id` is the source posting `id` (`{source}:{slug}:{native_id}`).
 
-Posting files cover the pipeline's population: US software-engineering postings from all sources, one row per `job_id` (filters in `docs/design.md` section 6). Data scientists and "Remote"-only postings are not included. `cleaned_postings.parquet` holds every posting except test and demo postings, which S3 leaves out (`docs/design.md` section 6); `needs_llm_seniority.parquet` holds only the subset described below.
+Posting files cover the pipeline's population: US software-engineering postings from all sources, one row per `job_id` (filters in `docs/design.md` section 6). Data scientists and "Remote"-only postings are not included. `cleaned_postings.parquet` holds every posting except those S3 leaves out: test and demo postings, and ambiguous titles whose description shows they are not software engineering (e.g. a "Mobile Engineer" doing building maintenance; `docs/design.md` section 6); `needs_llm_seniority.parquet` holds only the subset described below.
 
 | File | Producer → Consumer | Columns |
 |---|---|---|

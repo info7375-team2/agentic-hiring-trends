@@ -11,6 +11,9 @@ Rules (docs/design.md sections 4 and 6):
 - Test postings (`clean.test_posting` patterns on the title or the start of the text, e.g.
   "TEST REQ - DO NOT APPLY", "***DEMO JOB POST***") are left out of `clean_job` and listed in
   `clean_excluded` with the pattern that matched.
+- Ambiguous titles checked against the description (`clean.description_checks`): e.g. a
+  "Mobile Engineer" whose description is about building maintenance (HVAC, work orders) and
+  not about mobile apps is left out and listed in `clean_excluded`.
 - `title` and `department`: entities decoded, whitespace collapsed.
 - `company_name`: readable `source_slug` (for Workday the tenant, the part before the first
   "/"), unless `clean.company_name_overrides` in config/settings.yaml names the company.
@@ -126,8 +129,12 @@ def _convert_batch(rows: list[tuple[str, str | None]]) -> list[tuple[str, str | 
 
 # --- Company names ------------------------------------------------------------------
 
-DOMAIN_SUFFIX_RE = re.compile(r"\.(com|org|net|io|ai|co|us)$", re.IGNORECASE)
-TRAILING_DIGITS_RE = re.compile(r"(?<=[a-z])\d+$")
+DOMAIN_SUFFIX_RE = re.compile(r"[.\-_](com|org|net|io|ai|co|us|careers|jobs)$", re.IGNORECASE)
+# Board numbers such as `collabera2` or `callibrity-solutions-1`; only after three letters, so
+# short names such as `s2` or `x9` keep their digit.
+TRAILING_DIGITS_RE = re.compile(r"(?<=[a-z]{3})[-_]?\d+$")
+# A one-word name of up to three characters is an abbreviation: `pnc` -> `PNC`, `1x` -> `1X`.
+ABBREVIATION_MAX_CHARS = 3
 
 
 def company_key(source: str, source_slug: str) -> str:
@@ -144,8 +151,10 @@ def readable_company(source: str, source_slug: str, overrides: dict[str, str]) -
     if base != base.lower() or " " in base:
         return base  # already written by the company (Ashby), e.g. "Applied Compute"
     base = TRAILING_DIGITS_RE.sub("", DOMAIN_SUFFIX_RE.sub("", base))
-    words = re.split(r"[-_.\s]+", base)
-    return " ".join(w.capitalize() for w in words if w) or source_slug
+    words = [w for w in re.split(r"[-_.\s]+", base) if w]
+    if len(words) == 1 and len(words[0]) <= ABBREVIATION_MAX_CHARS:
+        return words[0].upper()
+    return " ".join(w.capitalize() for w in words) or source_slug
 
 
 # --- Tables -------------------------------------------------------------------------
@@ -290,10 +299,37 @@ def find_test_postings(con: duckdb.DuckDBPyConnection, rules: dict[str, list[str
     return pd.DataFrame(found, columns=["job_id", "reason"])
 
 
+def find_by_description(con: duckdb.DuckDBPyConnection, checks: list[dict]) -> pd.DataFrame:
+    """Postings whose title is ambiguous and whose description shows they are not SWE.
+
+    Each check (`clean.description_checks`) names a `title` pattern; a matching posting is
+    left out when its description matches `exclude_if` and not `unless`. Postings without a
+    description stay (the title alone cannot tell).
+    """
+    found: list[tuple[str, str]] = []
+    if not checks:
+        return pd.DataFrame(found, columns=["job_id", "reason"])
+    rows = con.execute(
+        "SELECT j.job_id, j.title, t.description_text FROM stg_job j "
+        "JOIN clean_job_text t USING (job_id) WHERE t.description_text IS NOT NULL ORDER BY j.job_id"
+    ).fetchall()
+    for check in checks:
+        title_re = re.compile(check["title"], re.IGNORECASE)
+        exclude_re = re.compile(check["exclude_if"], re.IGNORECASE)
+        unless_re = re.compile(check["unless"], re.IGNORECASE)
+        for job_id, title, text in rows:
+            if title_re.search(normalize_inline(title) or "") and exclude_re.search(text) and not unless_re.search(text):
+                found.append((job_id, f"description check: {check['name']}"))
+    return pd.DataFrame(found, columns=["job_id", "reason"])
+
+
 def build_clean_job(con: duckdb.DuckDBPyConnection, cfg: dict) -> int:
     """Rebuild `clean_excluded` and `clean_job` from `stg_job` and the text cache in one transaction."""
     overrides = cfg.get("company_name_overrides") or {}
-    excluded = find_test_postings(con, cfg.get("test_posting") or {})
+    tests = find_test_postings(con, cfg.get("test_posting") or {})
+    by_description = find_by_description(con, cfg.get("description_checks") or [])
+    by_description = by_description[~by_description["job_id"].isin(tests["job_id"])]
+    excluded = pd.concat([tests, by_description], ignore_index=True)
     con.execute(f"SET VARIABLE min_description_chars = {int(cfg['min_description_chars'])}")
     con.register("excluded_postings", excluded)
     companies = con.execute("SELECT DISTINCT source, source_slug FROM stg_job").fetchall()
@@ -315,7 +351,10 @@ def build_clean_job(con: duckdb.DuckDBPyConnection, cfg: dict) -> int:
         con.unregister("company_names")
         con.unregister("excluded_postings")
     rows = con.execute("SELECT count(*) FROM clean_job").fetchall()[0][0]
-    logger.info("Rebuilt clean_job: %d postings (%d test postings left out)", rows, len(excluded))
+    logger.info(
+        "Rebuilt clean_job: %d postings (left out: %d test postings, %d by description checks)",
+        rows, len(tests), len(by_description),
+    )
     return rows
 
 
