@@ -130,6 +130,16 @@ python -m etl.classify                                       # S4: role family, 
 
 A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
 
+## AI services (S5)
+
+```bash
+python -m ai_services.embeddings                  # cleaned_postings.parquet → embeddings.parquet
+python -m ai_services.seniority --limit 200 --output data/pilot/llm_seniority.parquet   # pilot sample
+python -m ai_services.seniority                   # needs_llm_seniority.parquet → llm_seniority.parquet
+```
+
+Both read and write `data/exchange/` by default ([docs/data_contract.md](docs/data_contract.md)), skip postings already done and resume after an interruption: run the same command again. Initial load: embeddings about 2 hours for 74,468 postings (about $1.74); seniority 49 minutes for 24,703 postings (about $12.20). Rules and pilot results: [ai_services/README.md](ai_services/README.md).
+
 ## AI services and graph pilot
 
 Runs embeddings, hybrid search and the Gremlin graph on one snapshot before S3–S6 exist. Pilot files go to `data/pilot/` (git-ignored), never `data/exchange/`. Background and results: `ai_services/README.md`, `graph/README.md`.
