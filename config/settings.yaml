@@ -682,7 +682,8 @@ clean:
 classify:
   # S4 (python -m etl.classify), rules in docs/design.md section 6. Python regular
   # expressions on the cleaned title, case-insensitive; (?-i:...) marks a case-sensitive part.
-  # Role family: the first family whose pattern matches wins; no match = default.
+  # Role family: the first family whose pattern matches wins; no match = default. Full-stack
+  # comes before Frontend: "Full Stack Engineer (Java/React)" is full-stack, React is its stack.
   role_family:
     - name: ML/AI
       pattern: '\b(machine learning|ml|mlops|ai|a\.i\.|artificial intelligence|llms?|gen ?ai|generative|deep learning|computer vision|nlp|perception|inference|applied (ai|ml)|agents?|agentic)\b'
@@ -692,10 +693,10 @@ classify:
       pattern: '\b(devops|dev ops|devsecops|sre|site reliability|systems? reliability|reliability|platform|infrastructure|infra|cloud|build|release|kubernetes|production engineer)\b'
     - name: Mobile
       pattern: '\b(mobile|ios|android|react native|flutter|swift|kotlin)\b'
-    - name: Frontend
-      pattern: '\b(front[- ]?end|ui|ux engineer|javascript|react(\.?js)?|angular|vue(\.?js)?|design engineer)\b'
     - name: Full-stack
       pattern: '\bfull[- ]?stack\b'
+    - name: Frontend
+      pattern: '\b(front[- ]?end|ui|ux engineer|javascript|react(\.?js)?|angular|vue(\.?js)?|design engineer)\b'
     - name: Backend
       pattern: '\b(back[- ]?end|server[- ]side|api|apis|java|j2ee|golang|scala|\.net|c#|ruby|rails|node(\.?js)?|distributed systems|php|elixir|rust|python)\b|(?-i:\bGo\b)(?!-)'
   default_role_family: General SWE
@@ -775,4 +776,5 @@ paths:
   exchange_dir: data/exchange
   extract_dir: data/extract
   staging_db: data/staging.duckdb
+  skill_taxonomy: config/skill_taxonomy.yaml
   profiling_report: docs/profiling.md

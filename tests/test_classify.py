@@ -38,7 +38,8 @@ class RoleFamilyTest(unittest.TestCase):
             "ML Data Engineer": "ML/AI",
             "Data Platform Engineer": "Data",
             "Mobile Platform Engineer": "DevOps/SRE/Platform",
-            "Full Stack Engineer (React, Node)": "Frontend",
+            "Full Stack Engineer (React, Node)": "Full-stack",
+            "Frontend Engineer (React)": "Frontend",
         })
 
     def test_go_to_market_is_not_backend(self) -> None:

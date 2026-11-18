@@ -33,7 +33,7 @@ Run the modules from the project root with the virtual environment active. Each 
 | 1 | S1 extract and filter | `python -m etl.extract` | Hugging Face dataset (no descriptions) | `snapshot_job`, `extract_stats` in `data/staging.duckdb` |
 | 2 | S2 merge snapshots | `python -m etl.merge` | `snapshot_job`, `extract_stats`; descriptions from Hugging Face | `stg_job`, `stg_job_description` in `data/staging.duckdb` |
 | 3 | S3 clean | `python -m etl.clean` | `stg_job`, `stg_job_description` | `clean_job_text`, `clean_job`, `clean_excluded` in `data/staging.duckdb`; `data/exchange/cleaned_postings.parquet` |
-| 4 | S4 classify | `python -m etl.classify` | `clean_job` | `classify_job` in `data/staging.duckdb`; `data/exchange/needs_llm_seniority.parquet` |
+| 4 | S4 classify | `python -m etl.classify` | `clean_job`, `config/skill_taxonomy.yaml` | `classify_job`, `skill_category`, `skill_dictionary`, `job_skill` in `data/staging.duckdb`; `data/exchange/needs_llm_seniority.parquet` |
 
 Later stages (S5 onward) are added here as they are built. Every step is safe to re-run.
 
@@ -102,10 +102,11 @@ Writes `data/clean/review/sample_a_kept.csv` (200 postings from `clean_job`, per
 ## Classify (S4)
 
 ```bash
-python -m etl.classify   # role family and title seniority for every posting; seconds
+python -m etl.classify              # roles, title seniority and skills (about 5 minutes)
+python -m etl.classify --no-skills  # roles and title seniority only (seconds)
 ```
 
-Requires S3 first. Rebuilds `classify_job`: `role_family` and `title_seniority` (NULL when the title rules give no level) from the cleaned title, logs checks and the shares, and writes `data/exchange/needs_llm_seniority.parquet` (postings with a description and no title seniority) for the LLM step ([docs/data_contract.md](docs/data_contract.md)). Rules are in `classify` in `config/settings.yaml`; [docs/design.md](docs/design.md) section 6. Skill extraction from `config/skill_taxonomy.yaml` is being added.
+Requires S3 first. Rebuilds `classify_job` (`role_family`, and `title_seniority`, NULL when the title rules give no level) and writes `data/exchange/needs_llm_seniority.parquet` (postings with a description and no title seniority) for the LLM step ([docs/data_contract.md](docs/data_contract.md)). Then rebuilds `skill_category`, `skill_dictionary` and `job_skill` from `config/skill_taxonomy.yaml`, matching every skill against the title and description in DuckDB. It logs checks and shares (roles, seniority, AI-skill share, top skills). Role and seniority rules are in `classify` in `config/settings.yaml`; all rules: [docs/design.md](docs/design.md) section 6.
 
 ## Daily update
 
@@ -115,7 +116,7 @@ New snapshots (from 2026-11-01) are added with the same modules, in order:
 python -m etl.extract --start 2026-11-01 --end 2026-11-13   # S1 for the new dates
 python -m etl.merge                                          # S2: rebuild stg_job, read descriptions for the new dates only
 python -m etl.clean                                          # S3: convert the new descriptions, rebuild clean_job
-python -m etl.classify                                       # S4: role family and title seniority
+python -m etl.classify                                       # S4: role family, title seniority and skills
 ```
 
 A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.

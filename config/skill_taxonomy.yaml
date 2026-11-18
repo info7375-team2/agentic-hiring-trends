@@ -95,8 +95,15 @@ skills:
   - id: fine_tuning
     name: Fine-tuning (LoRA, RLHF)
     category: llm_genai
-    patterns: ['\bfine[- ]?tun(e|ed|ing)\b', '\blora\b', '\bqlora\b', '\brlhf\b', '\bdpo\b']
-    exclude: ['\bdpo@']
+    case_sensitive: true
+    # "LoRA" only in its own casing ("LoRa" is the radio protocol); "DPO" only near another
+    # training word, because it is also the Data Protection Officer in privacy notices.
+    patterns:
+      - '(?i:\bfine[- ]?tun(e|ed|ing)\b)'
+      - '\bQ?LoRA\b'
+      - '(?i:\brlhf\b)'
+      - '(?i:\b(rlhf|sft|ppo|grpo|preference|post[- ]training|fine[- ]?tun\w*)\b[^\n]{0,60}\bdpo\b)'
+      - '(?i:\bdpo\b[^\n]{0,60}\b(rlhf|sft|ppo|grpo|preference|post[- ]training|fine[- ]?tun\w*)\b)'
   - id: llm_evaluation
     name: LLM / model evaluation
     category: llm_genai
@@ -186,7 +193,8 @@ skills:
   - id: embeddings
     name: Embeddings
     category: rag_retrieval
-    patterns: ['\bembeddings?\b']
+    # Noun forms only: "embedding security into the workflow" is the verb.
+    patterns: ['\bembeddings\b', '\bembedding (models?|vectors?|spaces?|generation|pipelines?|search|apis?|services?)\b', '\b(vector|text|semantic|word|sentence|dense|multimodal) embeddings?\b']
   - id: semantic_search
     name: Semantic search
     category: rag_retrieval
@@ -378,7 +386,8 @@ skills:
     name: C
     category: languages
     case_sensitive: true
-    patterns: ['\bC(?:/C\+\+| and C\+\+| or C\+\+|, C\+\+)', '(?:languages? (?:such as|like|including) )C\b', '\bC programming\b', '\b[Ee]mbedded C\b']
+    # Each pattern ends "C" with a character that is not +, # or a letter, so C++ and C# never count.
+    patterns: ['\bC(?:/C\+\+| and C\+\+| or C\+\+|, C\+\+)', '(?i:languages? (?:such as|like|including) )C(?:[^+#\w]|$)', '\bC programming\b', '\b[Ee]mbedded C(?:[^+#\w]|$)']
   - id: rust
     name: Rust
     category: languages
@@ -413,7 +422,8 @@ skills:
     name: R
     category: languages
     case_sensitive: true
-    patterns: ['(?:Python|SQL|Scala|SAS|MATLAB),? (?:or |and )?R\b', '\bR(?:,| or| and) (?:Python|SQL|SAS)\b', '\bR (?:programming|language)\b']
+    # "R" must not be followed by "&" or a letter, so "SQL and R&D" does not count.
+    patterns: ['(?:Python|SQL|Scala|SAS|MATLAB),? (?:or |and )?R(?:[^&\w]|$)', '\bR(?:,| or| and) (?:Python|SQL|SAS)\b', '\bR (?:programming|language)\b']
   - id: sql
     name: SQL
     category: languages
