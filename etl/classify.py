@@ -3,7 +3,7 @@
 Rules (docs/design.md section 6; role and seniority patterns in `classify` in
 config/settings.yaml, skills in config/skill_taxonomy.yaml):
 - `role_family`: from the title, the first matching family in the order ML/AI, Data,
-  DevOps/SRE/Platform, Mobile, Frontend, Full-stack, Backend; otherwise General SWE.
+  DevOps/SRE/Platform, Mobile, Full-stack, Frontend, Backend; otherwise General SWE.
 - `title_seniority`: from the title. Spans such as "Member of Technical Staff" are removed
   first, then the levels Intern, Staff+, Senior, Mid, Entry are checked in that order and the
   first match wins. NULL when no rule matches: postings with a description then go to the LLM

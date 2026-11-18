@@ -737,6 +737,26 @@ classify:
           - '\b(graduate|grad|entry[- ]?level|entry|junior|jr\.?|associate|early[- ]career|apprentice)\b'
           - '\b(engineer|developer|programmer|sde|swe|sdet|architect|professional|level|lvl)\s*[-,]?\s*(i|1)\b'
           - '(?-i:\bI\b)'
+  # Manual review samples (python -m etl.review s4); results in the S4 shared document.
+  review:
+    seed: 7375
+    # Skills: every AI-skill match in this many postings that have a description, no duplicate
+    # and at least one AI skill; each row shows the text around the first match.
+    skill_postings: 50
+    # Words that are often a company or a person, with the skill they count for: this many
+    # postings each whose text has the word and the skill, one posting per company.
+    name_checks:
+      braintrust: llm_observability   # also a talent network
+      envoy: service_mesh             # also Envoy, the workplace software company
+      claude: claude                  # also a first name
+      temporal: temporal
+      snowflake: snowflake
+    name_check_per_skill: 5
+    snippet_chars: 150   # characters shown before and after the match
+    # Role family and title seniority: postings without a duplicate, per role family in
+    # proportion to its size, at least `min_per_family`.
+    role_sample_size: 100
+    min_per_family: 5
 
 ai:
   # Azure OpenAI deployment names (docs/azure.md). Endpoint and key are in .env.

@@ -7,6 +7,7 @@ import pandas as pd
 
 from etl.classify import load_taxonomy, match_skills, skill_match_select, taxonomy_tables
 from etl.common import load_settings, project_path
+from etl.review import match_snippet
 
 TAXONOMY = load_taxonomy(project_path(load_settings()["paths"]["skill_taxonomy"]))
 
@@ -99,6 +100,19 @@ class SkillRuleTest(unittest.TestCase):
         con.register("texts", pd.DataFrame({"job_id": ["a"], "text": ["Python, python and PYTHON"]}))
         hits = match_skills(con, "SELECT job_id, text FROM texts", TAXONOMY["skills"])
         self.assertEqual(hits["skill_id"].tolist().count("python"), 1)
+
+
+class MatchSnippetTest(unittest.TestCase):
+    def test_marks_the_first_match_after_excludes(self) -> None:
+        copilot = next(s for s in TAXONOMY["skills"] if s["id"] == "github_copilot")
+        snippet = match_snippet("Copilot Studio agents.\nWe use GitHub Copilot daily.", copilot, 10)
+        self.assertIn("[[GitHub Copilot]]", snippet)
+        self.assertNotIn("\n", snippet)
+
+    def test_word_mode(self) -> None:
+        obs = next(s for s in TAXONOMY["skills"] if s["id"] == "llm_observability")
+        snippet = match_snippet("Langfuse or Braintrust for evals", obs, 5, word="braintrust")
+        self.assertIn("[[Braintrust]]", snippet)
 
 
 if __name__ == "__main__":
