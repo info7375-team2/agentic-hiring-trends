@@ -679,6 +679,64 @@ clean:
     "workday:wf": Wells Fargo
     "workday:wk": Wolters Kluwer
 
+classify:
+  # S4 (python -m etl.classify), rules in docs/design.md section 6. Python regular
+  # expressions on the cleaned title, case-insensitive; (?-i:...) marks a case-sensitive part.
+  # Role family: the first family whose pattern matches wins; no match = default.
+  role_family:
+    - name: ML/AI
+      pattern: '\b(machine learning|ml|mlops|ai|a\.i\.|artificial intelligence|llms?|gen ?ai|generative|deep learning|computer vision|nlp|perception|inference|applied (ai|ml)|agents?|agentic)\b'
+    - name: Data
+      pattern: '\b(data|analytics|etl|big data|databases?|dbt|spark|warehouse|bi)\b'
+    - name: DevOps/SRE/Platform
+      pattern: '\b(devops|dev ops|devsecops|sre|site reliability|systems? reliability|reliability|platform|infrastructure|infra|cloud|build|release|kubernetes|production engineer)\b'
+    - name: Mobile
+      pattern: '\b(mobile|ios|android|react native|flutter|swift|kotlin)\b'
+    - name: Frontend
+      pattern: '\b(front[- ]?end|ui|ux engineer|javascript|react(\.?js)?|angular|vue(\.?js)?|design engineer)\b'
+    - name: Full-stack
+      pattern: '\bfull[- ]?stack\b'
+    - name: Backend
+      pattern: '\b(back[- ]?end|server[- ]side|api|apis|java|j2ee|golang|scala|\.net|c#|ruby|rails|node(\.?js)?|distributed systems|php|elixir|rust|python)\b|(?-i:\bGo\b)(?!-)'
+  default_role_family: General SWE
+  # Title seniority: spans matching `strip` are removed first ("Member of Technical Staff" is a
+  # generic level, not Staff+); then the levels are checked in this order and the first match
+  # wins, so "Senior Staff" is Staff+, "Senior Associate" is Senior, and a range ("Engineer
+  # II/III", "Senior / Staff") takes its higher level. Roman numerals are matched case-sensitively
+  # as whole words; numbers only after a role word ("Engineer 2", "SDE3", "Level 5").
+  # No match = NULL: the LLM step decides for postings with a description, others are Unknown.
+  seniority:
+    strip:
+      - '\bmember of (the )?technical staff\b'
+      - '\bstaff aug\w*'
+      - '\bfellowship\b'
+      - '\bassociate (director|manager)\b'
+    levels:
+      - name: Intern
+        patterns: ['\b(intern|interns|internship|co-?op)\b']
+      - name: Staff+
+        patterns:
+          - '\b(staff|principal|distinguished|fellow)\b'
+          - '\b(engineer|developer|programmer|sde|swe|sdet|architect|professional|level|lvl)\s*[-,]?\s*(?:(?:i{1,3}|[1-3])\s*/\s*)?(iv|v|4|5)\b'
+          - '(?-i:\b(IV|V)\b)'
+      - name: Senior
+        patterns:
+          - '\b(senior|sr\.?|lead)\b'
+          - '\b(engineer|developer|programmer|sde|swe|sdet|architect|professional|level|lvl)\s*[-,]?\s*(?:(?:i{1,2}|[12])\s*/\s*)?(iii|3)\b'
+          - '(?-i:\bIII\b)'
+      - name: Mid
+        patterns:
+          - '\b(engineer|developer|programmer|sde|swe|sdet|architect|professional|level|lvl)\s*[-,]?\s*(?:(?:i|1)\s*/\s*)?(ii|2)\b'
+          - '(?-i:\bII\b)'
+          - '\bmid[- ]?(level|career)\b'
+          - '\bintermediate\b'
+      - name: Entry
+        patterns:
+          - '\b(new|recent|university|college) grad(uate)?s?\b'
+          - '\b(graduate|grad|entry[- ]?level|entry|junior|jr\.?|associate|early[- ]career|apprentice)\b'
+          - '\b(engineer|developer|programmer|sde|swe|sdet|architect|professional|level|lvl)\s*[-,]?\s*(i|1)\b'
+          - '(?-i:\bI\b)'
+
 ai:
   # Azure OpenAI deployment names (docs/azure.md). Endpoint and key are in .env.
   EMBED_MODEL: text-embedding-3-small
