@@ -684,9 +684,11 @@ classify:
   # expressions on the cleaned title, case-insensitive; (?-i:...) marks a case-sensitive part.
   # Role family: the first family whose pattern matches wins; no match = default. Full-stack
   # comes before Frontend: "Full Stack Engineer (Java/React)" is full-stack, React is its stack.
+  # Words that start or end with a non-word character (".NET", "C#", "A.I.") sit outside the
+  # \b(...)\b groups: a word boundary next to "." or "#" needs a letter or digit on the other side.
   role_family:
     - name: ML/AI
-      pattern: '\b(machine learning|ml|mlops|ai|a\.i\.|artificial intelligence|llms?|gen ?ai|generative|deep learning|computer vision|nlp|perception|inference|applied (ai|ml)|agents?|agentic)\b'
+      pattern: '\b(machine learning|ml|mlops|ai|artificial intelligence|llms?|gen ?ai|generative|deep learning|computer vision|nlp|perception|inference|applied (ai|ml)|agents?|agentic)\b|\ba\.i\.'
     - name: Data
       pattern: '\b(data|analytics|etl|big data|databases?|dbt|spark|warehouse|bi)\b'
     - name: DevOps/SRE/Platform
@@ -698,7 +700,7 @@ classify:
     - name: Frontend
       pattern: '\b(front[- ]?end|ui|ux engineer|javascript|react(\.?js)?|angular|vue(\.?js)?|design engineer)\b'
     - name: Backend
-      pattern: '\b(back[- ]?end|server[- ]side|api|apis|java|j2ee|golang|scala|\.net|c#|ruby|rails|node(\.?js)?|distributed systems|php|elixir|rust|python)\b|(?-i:\bGo\b)(?!-)'
+      pattern: '\b(back[- ]?end|server[- ]side|api|apis|java|j2ee|golang|scala|ruby|rails|node(\.?js)?|distributed systems|php|elixir|rust|python)\b|\.net\b|\bc#|(?-i:\bGo\b)(?!-)'
   default_role_family: General SWE
   # Title seniority: spans matching `strip` are removed first ("Member of Technical Staff" is a
   # generic level, not Staff+); then the levels are checked in this order and the first match

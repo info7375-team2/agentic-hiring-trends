@@ -29,6 +29,11 @@ class RoleFamilyTest(unittest.TestCase):
             "Backend Engineer": "Backend",
             "Java Developer": "Backend",
             "Go Engineer": "Backend",
+            ".Net Developer with SharePoint experience": "Backend",
+            "C# Developer": "Backend",
+            "Sr. C# .NET Developer": "Backend",
+            "ASP.NET Developer": "Backend",
+            "A.I. Engineer": "ML/AI",
             "Software Engineer": "General SWE",
             "Firmware Engineer": "General SWE",
         })
