@@ -32,8 +32,9 @@ Run the modules from the project root with the virtual environment active. Each 
 | 0 (optional) | Profiling | `python -m etl.profiling` | Hugging Face dataset (no descriptions) | `data/profiling/`, `docs/profiling.md` |
 | 1 | S1 extract and filter | `python -m etl.extract` | Hugging Face dataset (no descriptions) | `snapshot_job`, `extract_stats` in `data/staging.duckdb` |
 | 2 | S2 merge snapshots | `python -m etl.merge` | `snapshot_job`, `extract_stats`; descriptions from Hugging Face | `stg_job`, `stg_job_description` in `data/staging.duckdb` |
+| 3 | S3 clean | `python -m etl.clean` | `stg_job`, `stg_job_description` | `clean_job_text`, `clean_job`, `clean_excluded` in `data/staging.duckdb`; `data/exchange/cleaned_postings.parquet` |
 
-Later stages (S3 clean onward) are added here as they are built. Every step is safe to re-run.
+Later stages (S4 classify onward) are added here as they are built. Every step is safe to re-run.
 
 ## Run snapshot profiling
 
@@ -78,6 +79,25 @@ python -m etl.merge --limit-dates 3    # read descriptions for the first 3 pendi
 
 Requires S1 first: S2 reads only what is already in `snapshot_job`. It rebuilds table `stg_job` (one row per posting: latest field values, earliest `posted_at`, `first_seen_date`, `last_seen_date`, `is_active`) and logs consistency checks and postings by posting year. It then reads the earliest non-empty `description_html` of each posting into `stg_job_description`, only from the snapshot partitions that still hold postings without one. For the initial load this downloads about 50 GB (about 50 minutes); only the kept descriptions are stored. Each partition is committed on its own, so an interrupted run continues where it stopped when started again. Field rules: [docs/design.md](docs/design.md) section 6.
 
+## Clean (S3)
+
+```bash
+python -m etl.clean            # convert new or changed descriptions, rebuild clean_job, export
+python -m etl.clean --rebuild  # convert every description again (after changing the conversion rules)
+python -m etl.clean --sample 3 # print 3 converted descriptions per source; writes nothing
+```
+
+Requires S2 first. Turns each `description_html` into plain text (`clean_job_text`; about 1 minute for the initial load, then only new or changed descriptions), and rebuilds `clean_job`: one row per posting (test and demo postings, and ambiguous titles whose description shows they are not software engineering, are left out and listed in `clean_excluded` with the reason) with cleaned `title` and `department`, `company_name`, `posted_month`, `description_text` and the duplicate flag `duplicate_of`. It logs checks (no HTML tags or entities left, every posting present) and writes `data/exchange/cleaned_postings.parquet` for AI services ([docs/data_contract.md](docs/data_contract.md)). Company display names can be corrected in `clean.company_name_overrides` in `config/settings.yaml`. Rules: [docs/design.md](docs/design.md) section 6.
+
+### Manual review samples
+
+```bash
+python -m etl.review            # sample A (kept postings) and sample B (possibly missed), as CSV
+python -m etl.review --only a   # sample A only (local, seconds)
+```
+
+Writes `data/clean/review/sample_a_kept.csv` (200 postings from `clean_job`, per source) and `sample_b_missed.csv` (100 US postings of one snapshot whose title looks like engineering but that the SWE filter did not keep). Fill the blank columns with Y / N to measure filter precision, text quality and missed postings. Sizes, seed and date: `clean.review` in `config/settings.yaml`. Running it again overwrites both files, so keep marked copies under another name.
+
 ## Daily update
 
 New snapshots (from 2026-11-01) are added with the same modules, in order:
@@ -85,6 +105,7 @@ New snapshots (from 2026-11-01) are added with the same modules, in order:
 ```bash
 python -m etl.extract --start 2026-11-01 --end 2026-11-13   # S1 for the new dates
 python -m etl.merge                                          # S2: rebuild stg_job, read descriptions for the new dates only
+python -m etl.clean                                          # S3: convert the new descriptions, rebuild clean_job
 ```
 
 A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.

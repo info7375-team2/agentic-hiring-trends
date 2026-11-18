@@ -182,7 +182,9 @@ class Filters:
     include: list[re.Pattern[str]]
     exclude: list[re.Pattern[str]]
     us: list[re.Pattern[str]]
+    ambiguous: re.Pattern[str]
     not_us: re.Pattern[str]
+    countries: re.Pattern[str]
     state_code: re.Pattern[str]
     city: re.Pattern[str]
     remote_unspecified: re.Pattern[str]
@@ -202,7 +204,9 @@ def compile_filters(filters: dict[str, Any]) -> Filters:
         include=[re.compile(p, re.IGNORECASE) for p in title["include"]],
         exclude=[re.compile(p, re.IGNORECASE) for p in title["exclude"]],
         us=[re.compile(p) for p in location["patterns"]],
+        ambiguous=re.compile(rf"\b({'|'.join(location['ambiguous_names'])})\b"),
         not_us=re.compile(location["not_us"]),
+        countries=re.compile(rf"(?i)\b({'|'.join(location['countries'])})\b"),
         # ", TX" but not ", TN, India": the code must not be followed by another comma part.
         state_code=re.compile(rf",\s*({codes})\b(?!\s*,)"),
         city=re.compile(rf"\b({cities})\b"),
@@ -224,11 +228,29 @@ def classify_title(title: Any, f: Filters) -> tuple[str, str | None]:
     return TITLE_KEPT, None
 
 
+def _names_non_us(text: str, f: Filters, state_code: re.Pattern[str]) -> bool:
+    """True when the text names a non-US city or region, or a country not followed by a US
+    state code ("Panama City, FL" and "South Jordan, UT" stay US)."""
+    if f.not_us.search(text):
+        return True
+    return bool(f.countries.search(text)) and not state_code.search(text)
+
+
+def _us_by_name(text: str, f: Filters, state_code: re.Pattern[str]) -> bool:
+    """US by name; a match only on an ambiguous name (Georgia) does not count when the text
+    also names a non-US place, e.g. "Bulgaria, Georgia, Poland"."""
+    if not any(p.search(text) for p in f.us):
+        return False
+    if f.ambiguous.search(text) and _names_non_us(text, f, state_code):
+        return any(p.search(f.ambiguous.sub(" ", text)) for p in f.us)
+    return True
+
+
 def classify_location(location: str, f: Filters) -> str:
     """Classify one location string, in the order documented in config/settings.yaml."""
-    if any(p.search(location) for p in f.us):
+    if _us_by_name(location, f, f.state_code):
         return LOC_US
-    if f.not_us.search(location):
+    if _names_non_us(location, f, f.state_code):
         return LOC_NON_US
     if f.state_code.search(location):
         return LOC_US_STATE_CODE_ONLY
@@ -270,9 +292,9 @@ def location_from_url(apply_url: Any, f: Filters) -> str | None:
 
 def classify_url_location(text: str, f: Filters) -> str:
     """Classify a location taken from a URL (no commas, so state codes are plain words)."""
-    if any(p.search(text) for p in f.us):
+    if _us_by_name(text, f, f.url_state_code):
         return LOC_US
-    if f.not_us.search(text):
+    if _names_non_us(text, f, f.url_state_code):
         return LOC_NON_US
     if f.url_state_code.search(text) or f.city.search(text):
         return LOC_US

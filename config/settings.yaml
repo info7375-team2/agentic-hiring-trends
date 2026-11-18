@@ -25,7 +25,20 @@ filters:
   # Title patterns are case-insensitive. Refine with: python -m etl.extract --review
   swe_title:
     include:
-      - '\b(software|backend|back[- ]?end|frontend|front[- ]?end|full[- ]?stack|web|mobile|ios|android|platform|infrastructure|cloud|devops|devsecops|site reliability|sre|data|analytics|machine learning|deep learning|ml|ai|llm|genai|computer vision|nlp|embedded|firmware|research|forward[- ]deployed)\b.*\b(engineer|developer)\b'
+      - '\b(software|backend|back[- ]?end|frontend|front[- ]?end|full[- ]?stack|web|mobile|ios|android|platform|infrastructure|cloud|devops|devsecops|site reliability|systems? reliability|sre|data|analytics|machine learning|deep learning|ml|ai|llm|genai|computer vision|nlp|embedded|firmware|research|forward[- ]deploy(ed|ment))\b.*\b(engineer|developer)\b'
+      # Level + "Engineer" followed by the area, e.g. "Senior Engineer, Machine Learning",
+      # "Sr. Engineer, AI Platform", "Sr. Staff Engineer (Reliability Engineering)". A bare
+      # "Staff Engineer" or "Principal Engineer" stays out (no area named).
+      - '^\W*((senior|sr\.?|lead|staff|principal|associate|distinguished)\s+)*engineer\b(\s+(i{1,3}|iv|v|[1-5]))?\s*[,\-–:|(]\s*((senior|sr\.?|lead|staff|principal)\s+)*(software|backend|back[- ]?end|frontend|front[- ]?end|full[- ]?stack|web|mobile|ios|android|platform|infrastructure|cloud|devops|site reliability|reliability engineering|sre|data|analytics|machine learning|deep learning|ml|mlops|ml ops|ai|applied ai|llm|genai|computer vision|nlp|embedded|firmware|agents?|distributed systems|compilers?|kernel|file ?systems?)\b'
+      - '\bfounding engineer\b'
+      # Security engineers of software products; other security engineers need a software
+      # area in the title (e.g. "Cloud Security Engineer" via the first pattern).
+      - '\b(product|application|app|appsec)\s+security\s+engineer\b'
+      # Language or framework architects, e.g. "Java Architect", "Java Microservices Architect"
+      - '(\b(java|python|golang|rust|react|node(\.?js)?|typescript|javascript|ruby|scala|kotlin|swift|microservices?)\b|\.net\b|\bc\+\+|\bc#).*\barchitect\b'
+      # Build and release engineering (software); hardware "build" titles are excluded below
+      - '\b(build (and|&) release|release|integration build|software build)\s+engineer\b'
+      - '\bbuild engineer\b.*\b(ci/?cd|release|automation|devops|tooling)\b'
       # Language or framework in the title, e.g. "Java Developer", "React Engineer"
       - '(\b(java|python|golang|rust|react|node(\.?js)?|typescript|javascript|ruby|rails|php|scala|kotlin|swift|salesforce|unity)\b|\.net\b|\bc\+\+|\bc#).*\b(engineer|developer)\b'
       # Software testing
@@ -52,10 +65,25 @@ filters:
       - '\b(trainer|tutor|instructor|teacher|annotator)\b'
       - '\b(native language|linguist)\b'   # language data work, e.g. "AI Benchmark Engineer | Native Language Specialist"
       - '\b(scada|plc|hmi)\b'   # industrial control systems
-      - '\b(business|real estate|product|production|color) developer\b'
-  # Each location string is classified in this order: `patterns` (US) → `not_us`
-  # (non-US) → `state_codes` / `cities` (US) → `remote_unspecified` → `placeholder`
-  # → non-US. A posting is US when at least one of its locations is US.
+      - '\b(business|real estate|product|production|color|project) developer\b'
+      - '\b(content|course|curriculum|instructional|learning) developer\b'
+      # Security engineers outside software (network, IT, information systems, physical, ...),
+      # unless the title also names a software area, e.g. "AI Information Security Engineer"
+      - '^(?!.*\b(software|developer|technical staff|mts|ai|ml|machine learning|cloud|devops|devsecops|platform|data|infrastructure|full[- ]?stack|backend|frontend|android|ios|embedded|firmware|saas|application|product)\b).*\b(network|it|information|info|information systems?|cyber|cybersecurity|physical|hardware|corporate|enterprise|endpoint|identity|systems?|grc)\s+security\b'
+      # Hardware reliability, e.g. "Space Systems Reliability Engineer"
+      - '^(?!.*\bsoftware\b).*\b(space|satellite|hardware|mechanical|electrical|component|product|quality)\s+(systems?\s+)?reliability\b'
+      # Building maintenance; a bare "Mobile Engineer" is checked against the description in
+      # S3 (clean.description_checks)
+      - '\bmobile\s+building\s+engineer\b'
+      - '^(?!.*\bsoftware\b).*\bdesign (and |& )?release\b'
+      # Physical, energy and materials work, unless the title names a software area, e.g.
+      # "Founding Engineer, Next-Gen Geothermal", "Raw Materials Developer", "Mobile HVAC Engineer"
+      - '^(?!.*\b(software|firmware|embedded|data|ml|ai|machine learning|cloud|platform|full[- ]?stack|backend|frontend|web|devops)\b).*\b(geothermal|nuclear|battery|chemical|materials|propulsion|thermal|structural|hvac|power systems?|drilling|reservoir)\b'
+  # Each location string is classified in this order: `patterns` (US; a match only on an
+  # `ambiguous_names` entry does not count when the string also names a non-US place) →
+  # `not_us` (non-US) → `countries` (non-US, unless a US state code follows, e.g.
+  # "South Jordan, UT") → `state_codes` / `cities` (US) → `remote_unspecified` →
+  # `placeholder` → non-US. A posting is US when at least one of its locations is US.
   # Location patterns are case-sensitive; use (?i) for case-insensitive ones.
   us_location:
     patterns:
@@ -65,9 +93,36 @@ filters:
       - '\bU\.S\.'
       - '\bPuerto Rico\b'   # US territory
       - '\b(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming)\b'
-    # Countries and cities that override a state code or city match, e.g. "Pune, IN"
-    # (India), "Munich, DE" (Germany), "San Jose, Costa Rica".
-    not_us: '(?i)\b(canada|india|mexico(?<!new mexico)|brazil|argentina|colombia|chile|peru|costa rica|united kingdom|uk|england|ireland|germany|france|spain|portugal|italy|netherlands|poland|romania|bulgaria|hungary|czech|serbia|greece|ukraine|sweden|switzerland|austria|israel|singapore|malaysia|philippines|vietnam|thailand|indonesia|china|japan|korea|taiwan|australia|south africa|pune|bengaluru|bangalore|hyderabad|chennai|mumbai|delhi|noida|gurgaon|gurugram|kolkata|stuttgart|munich|münchen|berlin|frankfurt|hamburg|tel aviv|london|paris|toronto|vancouver|montreal|shanghai|beijing|shenzhen|tokyo|seoul)\b'
+    # US state names that are also countries: "Bulgaria, Georgia, Poland" is not US.
+    ambiguous_names: [Georgia]
+    # Non-US cities and regions that override a state code or city match, e.g. "Pune, IN"
+    # (India), "Munich, DE" (Germany), Workday URL "Bogot-DC" (Bogotá, D.C., Colombia).
+    not_us: '(?i)\b(england|scotland|wales|pune|bengaluru|bangalore|hyderabad|chennai|mumbai|delhi|noida|gurgaon|gurugram|kolkata|stuttgart|munich|münchen|berlin|frankfurt|hamburg|tel aviv|tbilisi|london|paris|toronto|vancouver(?!,\s*WA\b)|montreal|shanghai|beijing|shenzhen|tokyo|seoul|bogot[aá]?)\b'
+    # Countries other than the US (regular expressions, case-insensitive). Georgia is left
+    # out (see ambiguous_names); "Mexico" does not match "New Mexico".
+    countries: [Afghanistan, Albania, Algeria, Andorra, Angola, Antigua, Argentina, Armenia,
+                Australia, Austria, Azerbaijan, Bahamas, Bahrain, Bangladesh, Barbados, Belarus,
+                Belgium, Belize, Benin, Bhutan, Bolivia, Bosnia, Botswana, Brazil, Brunei,
+                Bulgaria, Burkina Faso, Burundi, Cambodia, Cameroon, Canada, Cape Verde, Chad,
+                Chile, China, Colombia, Comoros, Congo, Costa Rica, Croatia, Cuba, Cyprus,
+                Czechia, Czech, Denmark, Djibouti, Dominica, Dominican Republic,
+                Ecuador, Egypt, El Salvador, Eritrea, Estonia, Eswatini, Ethiopia, Fiji,
+                Finland, France, Gabon, Gambia, Germany, Ghana, Greece, Grenada, Guatemala,
+                Guinea, Guyana, Haiti, Honduras, Hong Kong, Hungary, Iceland, India, Indonesia,
+                Iran, Iraq, Ireland, Israel, Italy, Ivory Coast, Jamaica, Japan, Jordan,
+                Kazakhstan, Kenya, Kiribati, Korea, Kosovo, Kuwait, Kyrgyzstan, Laos, Latvia,
+                Lebanon, Lesotho, Liberia, Libya, Liechtenstein, Lithuania, Luxembourg,
+                Madagascar, Malawi, Malaysia, Maldives, Mali, Malta, Mauritania, Mauritius,
+                '(?<!New )Mexico', Moldova, Monaco, Mongolia, Montenegro, Morocco, Mozambique,
+                Myanmar, Namibia, Nepal, Netherlands, New Zealand, Nicaragua, Niger, Nigeria,
+                North Macedonia, Norway, Oman, Pakistan, Panama, Paraguay, Peru, Philippines,
+                Poland, Portugal, Qatar, Romania, Russia, Rwanda, Samoa, San Marino,
+                Saudi Arabia, Senegal, Serbia, Seychelles, Sierra Leone, Singapore, Slovakia,
+                Slovenia, Somalia, South Africa, Spain, Sri Lanka, Sudan, Suriname, Sweden,
+                Switzerland, Syria, Taiwan, Tajikistan, Tanzania, Thailand, Togo, Tonga,
+                Trinidad, Tunisia, Turkey, Türkiye, Turkmenistan, Uganda, Ukraine,
+                United Arab Emirates, UAE, United Kingdom, UK, Uruguay, Uzbekistan, Vanuatu,
+                Venezuela, Vietnam, Yemen, Zambia, Zimbabwe]
     # Matched as ", XX" not followed by another comma part, e.g. "Austin, TX" but not
     # "Chennai, TN, India".
     state_codes: [AL, AK, AZ, AR, CA, CO, CT, DE, DC, FL, GA, HI, ID, IL, IN, IA, KS, KY,
@@ -107,6 +162,522 @@ merge:
     # of downloads for the initial load, about 0.4 GB per new snapshot). false builds
     # stg_job only; `python -m etl.merge --no-descriptions` does the same for one run.
     enabled: true
+
+clean:
+  # HTML-to-text conversion runs in parallel processes, a batch of postings at a time.
+  workers: 6
+  batch_size: 4000
+  # Text shorter than this counts as no description (placeholders such as "TBD",
+  # "Description here" or the title repeated); same rule as the AI services pilot.
+  min_description_chars: 50
+  # Test and demo postings are left out of clean_job (listed in clean_excluded). Python
+  # regular expressions, case-insensitive; description patterns are matched against the
+  # first 300 characters of the text. "Software Engineer in Test" and "Test Automation
+  # Engineer" stay (no pattern matches).
+  test_posting:
+    title_patterns:
+      - '\btest req\b'
+      - '\bdo not apply\b'
+      - '^test\s*[-:|]'      # "TEST - Software Engineer", not "Test Automation Engineer"
+    description_patterns:
+      - '^\W*test\W*$'
+      - '\bthis is a test (job|requisition|posting)\b'
+      - '\btest job board\b'
+      - '\bdemo job post\b'
+      - '\bthis is a sample\b.{0,40}\bjob\b'
+  # Ambiguous titles decided by the description: a posting whose title matches `title` is
+  # left out (clean_excluded) when its description matches `exclude_if` and not `unless`.
+  # Postings without a description stay.
+  description_checks:
+    - name: facilities mobile engineer
+      title: '^(?!.*\b(ios|android|apps?|software|react|flutter|kotlin|swift|frontend|full[- ]?stack)\b).*\bmobile\s+engineer\b'
+      exclude_if: '\b(hvac|plumbing|boiler|chiller|building (systems|engineer|maintenance)|preventive maintenance|work orders?|facilit(y|ies) (management|maintenance)|tenants?)\b'
+      unless: '\b(ios|android|swift|swiftui|kotlin|react native|flutter|mobile app(lication)?s?|app store|objective-c|xcode|jetpack)\b'
+  # Manual review samples (python -m etl.review): A = kept postings, per source in proportion
+  # with a minimum; B = US postings on one snapshot whose title looks like engineering but
+  # that the SWE filter did not keep.
+  review:
+    sample_size: 200
+    min_per_source: 10
+    missed_sample_size: 100
+    missed_date: 2026-10-31
+    seed: 7375
+  # Display names where the readable slug is wrong or unclear, keyed by `source:tenant`
+  # (the slug up to the first "/", so all Workday sites of one company match). Other
+  # companies get their slug with separators turned into spaces and words capitalized.
+  company_name_overrides:
+    "greenhouse:andurilindustries": Anduril Industries
+    "greenhouse:spacex": SpaceX
+    "greenhouse:accenturefederalservices": Accenture Federal Services
+    "ashby:openai": OpenAI
+    "smartrecruiters:servicenow": ServiceNow
+    "smartrecruiters:sonsoftinc": Sonsoft Inc
+    "workday:capitalone": Capital One
+    "workday:bah": Booz Allen Hamilton
+    "workday:nvidia": NVIDIA
+    "workday:globalhr": RTX                # tenant name is generic; the site is RTX's
+    "workday:caci": CACI
+    "workday:ngc": Northrop Grumman
+    "workday:gdit": GDIT
+    "workday:generalmotors": General Motors
+    "workday:blueorigin": Blue Origin
+    "workday:hpe": HPE
+    # Verified from the postings' descriptions or apply URLs (2026-11-17): abbreviations,
+    # run-together slugs, board names (referral / external boards) and digits that belong
+    # to the name. Boards of one company share a name, so their cross-listings are found.
+    "ashby:1password": 1Password
+    "ashby:allen-control-systems": Allen Control Systems
+    "ashby:applied": Applied Intuition
+    "ashby:artificialanalysis": Artificial Analysis
+    "ashby:assembledhq": Assembled
+    "ashby:batoncorporation": Baton Corporation
+    "ashby:bjakcareer": BJAK
+    "ashby:careerswift.ai": CareerSwift
+    "ashby:cerebras": Cerebras
+    "ashby:clickhouse": ClickHouse
+    "ashby:cowboyspace": Cowboy Space
+    "ashby:eventualcomputing": Eventual
+    "ashby:fab2": fab2
+    "ashby:fal-ai": fal
+    "ashby:flowengineering": Flow Engineering
+    "ashby:foundationhealthcareers": Foundation Health
+    "ashby:frontcareers": Front
+    "ashby:g2i": G2i
+    "ashby:gamechanger": GameChanger
+    "ashby:gc-ai": GC AI
+    "ashby:inductive-automation-llc": Inductive Automation
+    "ashby:junipersquare": Juniper Square
+    "ashby:mach": Mach Industries
+    "ashby:marianaminerals": Mariana Minerals
+    "ashby:mem0": Mem0
+    "ashby:meridianlink": MeridianLink
+    "ashby:mindrobotics": Mind Robotics
+    "ashby:mintmcp": MintMCP
+    "ashby:normalcomputing": Normal Computing
+    "ashby:northwoodspace": Northwood Space
+    "ashby:openloophealth": OpenLoop
+    "ashby:physicalintelligence": Physical Intelligence
+    "ashby:primeintellect": Prime Intellect
+    "ashby:psi": Physical Superintelligence
+    "ashby:read-ai": Read AI
+    "ashby:reflectionai": Reflection AI
+    "ashby:rivianvw.tech": Rivian and Volkswagen Group Technologies
+    "ashby:s2": Sigma Squared
+    "ashby:scribdinc": Scribd
+    "ashby:standardbots": Standard Bots
+    "ashby:thinkingmachines": Thinking Machines Lab
+    "ashby:workwhilejobs": WorkWhile
+    "ashby:xdof": XDOF
+    "gem:callibrity-solutions-1": Callibrity
+    "greenhouse:2k": 2K
+    "greenhouse:8451": "84.51°"
+    "greenhouse:8thlightrebuild": 8th Light
+    "greenhouse:a16z": Andreessen Horowitz
+    "greenhouse:abacusinsights": Abacus Insights
+    "greenhouse:abnormalsecurity": Abnormal AI
+    "greenhouse:aegworldwide": AEG
+    "greenhouse:agilityrobotics": Agility Robotics
+    "greenhouse:akunacapital": Akuna Capital
+    "greenhouse:alarmcom": Alarm.com
+    "greenhouse:allencontrolsystems": Allen Control Systems
+    "greenhouse:altentechnologyusa": ALTEN Technology USA
+    "greenhouse:appliedintuition": Applied Intuition
+    "greenhouse:archer56": Archer Aviation
+    "greenhouse:astspacemobile": AST SpaceMobile
+    "greenhouse:aurorainnovation": Aurora Innovation
+    "greenhouse:babelstreet": Babel Street
+    "greenhouse:bamboohr17": BambooHR
+    "greenhouse:beaconbiosignals": Beacon Biosignals
+    "greenhouse:betatechnologiesinc": BETA Technologies
+    "greenhouse:betterhelpcom": BetterHelp
+    "greenhouse:beyondtrust": BeyondTrust
+    "greenhouse:blackcanyonconsulting": Black Canyon Consulting
+    "greenhouse:blinkhealth": Blink Health
+    "greenhouse:bluerivertech": Blue River Technology
+    "greenhouse:boxinc": Box
+    "greenhouse:bpcs": Blueprint Technologies
+    "greenhouse:braincorporation": Brain Corp
+    "greenhouse:bti36021": BTI360
+    "greenhouse:butterflynetwork": Butterfly Network
+    "greenhouse:c3iot": C3 AI
+    "greenhouse:cambridgemobiletelematics": Cambridge Mobile Telematics
+    "greenhouse:cerebrassystems": Cerebras
+    "greenhouse:cfdresearchcorporation": CFD Research
+    "greenhouse:chaosindustries": CHAOS Industries
+    "greenhouse:charliehealth": Charlie Health
+    "greenhouse:charliehealthepd": Charlie Health
+    "greenhouse:clarityinnovates": Clarity Innovations
+    "greenhouse:clearstreet": Clear Street
+    "greenhouse:cleerlyhealth": Cleerly
+    "greenhouse:clockworksystems": Clockwork Systems
+    "greenhouse:cloudbedsthirdpartyboard": Cloudbeds
+    "greenhouse:coherehealth": Cohere Health
+    "greenhouse:collectivehealth": Collective Health
+    "greenhouse:coreweave": CoreWeave
+    "greenhouse:coupanginternal": Coupang
+    "greenhouse:crunchyroll": Crunchyroll
+    "greenhouse:cybermediatechnologies": CTEC
+    "greenhouse:darkwolfsolutions": Dark Wolf Solutions
+    "greenhouse:datasystemsanalystsinc": Data Systems Analysts
+    "greenhouse:datsolutions": "DAT Freight & Analytics"
+    "greenhouse:defenseunicorns": Defense Unicorns
+    "greenhouse:devtechnology": Dev Technology
+    "greenhouse:didi": DiDi
+    "greenhouse:digitalocean98": DigitalOcean
+    "greenhouse:dlhcorporation": DLH
+    "greenhouse:dominodatalab": Domino Data Lab
+    "greenhouse:doordashusa": DoorDash
+    "greenhouse:doubleverify": DoubleVerify
+    "greenhouse:drivewealth": DriveWealth
+    "greenhouse:drweng": DRW
+    "greenhouse:echodynecorp": Echodyne
+    "greenhouse:eclinicalsolutions": eClinical Solutions
+    "greenhouse:eleviassociates": ELEVI Associates
+    "greenhouse:employerdirecthealthcare": Lantern
+    "greenhouse:equipmentsharecom": EquipmentShare
+    "greenhouse:evolutioniq": EvolutionIQ
+    "greenhouse:exadelinc": Exadel
+    "greenhouse:externaljobboards": Exadel
+    "greenhouse:extrahopnetworks": ExtraHop
+    "greenhouse:ezcaterinc": ezCater
+    "greenhouse:fal": fal
+    "greenhouse:fanaticscollectibles": Fanatics Collectibles
+    "greenhouse:fanduel": FanDuel
+    "greenhouse:faradayfuture": Faraday Future
+    "greenhouse:fireworksai": Fireworks AI
+    "greenhouse:five9": Five9
+    "greenhouse:flagshippioneeringinc": Flagship Pioneering
+    "greenhouse:flyzipline": Zipline
+    "greenhouse:forgeglobal": Forge Global
+    "greenhouse:freedomconsulting": Freedom Technology Solutions
+    "greenhouse:freeformfuturecorp": Freeform
+    "greenhouse:galaxydigitalservices": Galaxy
+    "greenhouse:garnerhealth": Garner Health
+    "greenhouse:gatikaiinc": Gatik
+    "greenhouse:generalmatter": General Matter
+    "greenhouse:geniussports": Genius Sports
+    "greenhouse:gitlab": GitLab
+    "greenhouse:gleanwork": Glean
+    "greenhouse:globalhealthcareexchangeinc": GHX
+    "greenhouse:googlefiber": GFiber
+    "greenhouse:grafanalabs": Grafana Labs
+    "greenhouse:growtherapy": Grow Therapy
+    "greenhouse:grvty": GRVTY
+    "greenhouse:harbingermotors": Harbinger
+    "greenhouse:harnessinc": Harness
+    "greenhouse:heartflowinc": Heartflow
+    "greenhouse:hextechnologies": Hex
+    "greenhouse:horizonsurgicalsystems": Horizon Surgical Systems
+    "greenhouse:hpiq": HP IQ
+    "greenhouse:hs": Headspace
+    "greenhouse:hubspotjobs": HubSpot
+    "greenhouse:hyphenconnect": Hyphen Connect
+    "greenhouse:i360technologiesinc": i360technologies
+    "greenhouse:ibkr": Interactive Brokers
+    "greenhouse:icapitalnetwork": iCapital
+    "greenhouse:iconcareers": ICON
+    "greenhouse:idme": ID.me
+    "greenhouse:ignitedigital": Ignite Digital
+    "greenhouse:industrialelectricmanufacturing": IEM
+    "greenhouse:interstates": Interstates
+    "greenhouse:intersystems": InterSystems
+    "greenhouse:intrinsicrobotics": Intrinsic
+    "greenhouse:inversionspace": Inversion Space
+    "greenhouse:ionq": IonQ
+    "greenhouse:ixllearning": IXL Learning
+    "greenhouse:jahnelgroup": Jahnel Group
+    "greenhouse:jumptrading": Jump Trading
+    "greenhouse:k2spacecorporation": K2 Space
+    "greenhouse:keepersecurity": Keeper Security
+    "greenhouse:khealthcareers": K Health
+    "greenhouse:komodohealth": Komodo Health
+    "greenhouse:lab37": Lab37 Robotics
+    "greenhouse:latitude": Latitude AI
+    "greenhouse:launch2": Launch Potato
+    "greenhouse:launchdarkly": LaunchDarkly
+    "greenhouse:life360": Life360
+    "greenhouse:lightfeatheriollc": LightFeather
+    "greenhouse:lightningai": Lightning AI
+    "greenhouse:lilasciences": Lila Sciences
+    "greenhouse:liveviewtechnologiesinc": LiveView Technologies
+    "greenhouse:lpc": Lincoln Property Company
+    "greenhouse:lucidmotors": Lucid Motors
+    "greenhouse:lunarenergy": Lunar Energy
+    "greenhouse:machinifyinc": Machinify
+    "greenhouse:majorleaguebaseball": Major League Baseball
+    "greenhouse:maymobility": May Mobility
+    "greenhouse:metrostarsystems": MetroStar
+    "greenhouse:mks2technologies": MKS2 Technologies
+    "greenhouse:mochihealth": Mochi Health
+    "greenhouse:mongodb": MongoDB
+    "greenhouse:morganmorganjobsapplynow": "Morgan & Morgan"
+    "greenhouse:morsecorp": MORSE Corp
+    "greenhouse:mrbeastyoutube": Beast Industries
+    "greenhouse:mthreerecruitingportal": mthree
+    "greenhouse:myfitnesspal": MyFitnessPal
+    "greenhouse:nerostechnologies": Neros
+    "greenhouse:netdocuments": NetDocuments
+    "greenhouse:networkoptix": Network Optix
+    "greenhouse:ngrokinc": ngrok
+    "greenhouse:nice": NiCE
+    "greenhouse:nimblerobotics": Nimble
+    "greenhouse:ninjatrader": NinjaTrader
+    "greenhouse:northpointtechnology": North Point Technology
+    "greenhouse:notexternal": Blueprint Technologies
+    "greenhouse:nscaleoperationsukltd": Nscale
+    "greenhouse:okx": OKX
+    "greenhouse:oldmissioncapital": Old Mission
+    "greenhouse:omadahealth": Omada Health
+    "greenhouse:ondofinance": Ondo Finance
+    "greenhouse:orioninnovation": Orion Innovation
+    "greenhouse:pathrobotics": Path Robotics
+    "greenhouse:paveakatroveinformationtechnologies": Pave
+    "greenhouse:penninteractive": PENN Interactive
+    "greenhouse:peregrinetechnologies": Peregrine Technologies
+    "greenhouse:picarroinc": Picarro
+    "greenhouse:pindropsecurity": Pindrop
+    "greenhouse:pingidentity": Ping Identity
+    "greenhouse:pinwheelapi": Pinwheel
+    "greenhouse:pitchbookdata": PitchBook
+    "greenhouse:planetscale": PlanetScale
+    "greenhouse:point72": Point72
+    "greenhouse:preciselyusjobs": Precisely
+    "greenhouse:purestorage": Pure Storage
+    "greenhouse:qualifiedhealth": Qualified Health
+    "greenhouse:quberesearchandtechnologies": "Qube Research & Technologies"
+    "greenhouse:queracomputinginc": QuEra Computing
+    "greenhouse:questdefensesystemssolutionsinc": QDSS
+    "greenhouse:rdccareers": Realtor.com
+    "greenhouse:rebuildmanufacturing": "Re:Build Manufacturing"
+    "greenhouse:recordedfuture": Recorded Future
+    "greenhouse:redcellpartners": Red Cell Partners
+    "greenhouse:redventures": Red Ventures
+    "greenhouse:redwoodmaterials": Redwood Materials
+    "greenhouse:referralsuseonly": Elastic
+    "greenhouse:relativity": Relativity Space
+    "greenhouse:rhombuspower": Rhombus Power
+    "greenhouse:riotgames": Riot Games
+    "greenhouse:robotsandpencils": "Robots & Pencils"
+    "greenhouse:rocketlab": Rocket Lab
+    "greenhouse:rockstargames": Rockstar Games
+    "greenhouse:saildroneinc": Saildrone
+    "greenhouse:sambanovasystems": SambaNova Systems
+    "greenhouse:samsungresearchamerica": Samsung Research America
+    "greenhouse:scaleai": Scale AI
+    "greenhouse:scoutmotors": Scout Motors
+    "greenhouse:securityscorecard": SecurityScorecard
+    "greenhouse:selffinancial": Self Financial
+    "greenhouse:sentinellabs": SentinelOne
+    "greenhouse:sharkninjaoperatingllc": SharkNinja
+    "greenhouse:sigmacomputing": Sigma Computing
+    "greenhouse:simplepractice55": SimplePractice
+    "greenhouse:singlestore": SingleStore
+    "greenhouse:sixgeninc": SIXGEN
+    "greenhouse:smxtech": SMX
+    "greenhouse:sofi": SoFi
+    "greenhouse:sonyinteractiveentertainmentglobal": Sony Interactive Entertainment
+    "greenhouse:sparksoftcorporation": Sparksoft
+    "greenhouse:sphinxdefense": Sphinx Defense
+    "greenhouse:springhealth66": Spring Health
+    "greenhouse:stablekernel": Stable Kernel
+    "greenhouse:steelpointsolutions": Steel Point Solutions
+    "greenhouse:stokespacetechnologies": Stoke Space
+    "greenhouse:striveworks": Striveworks
+    "greenhouse:stubhubinc": StubHub
+    "greenhouse:systemstechnologyresearch": "Systems & Technology Research"
+    "greenhouse:techholding": Tech Holding
+    "greenhouse:temporaltechnologies": Temporal Technologies
+    "greenhouse:tenableinc": Tenable
+    "greenhouse:testnisc": NISC
+    "greenhouse:thealleninstitute": Allen Institute
+    "greenhouse:theknotworldwide": The Knot Worldwide
+    "greenhouse:thenewyorktimes": The New York Times
+    "greenhouse:thenuclearcompany": The Nuclear Company
+    "greenhouse:thetradedesk": The Trade Desk
+    "greenhouse:theweathercompany": The Weather Company
+    "greenhouse:thinkingmachines": Thinking Machines Lab
+    "greenhouse:thoughtworks": Thoughtworks
+    "greenhouse:thoughtworksreferral": Thoughtworks
+    "greenhouse:threatlocker": ThreatLocker
+    "greenhouse:thrivemarket": Thrive Market
+    "greenhouse:topsteptrader": Topstep
+    "greenhouse:torcrobotics": Torc Robotics
+    "greenhouse:toshibaglobalcommercesolutions": Toshiba Global Commerce Solutions
+    "greenhouse:towerresearchcapital": Tower Research Capital
+    "greenhouse:triafederal": Tria Federal
+    "greenhouse:tripactions": Navan
+    "greenhouse:trueanomalyinc": True Anomaly
+    "greenhouse:twosixtechnologies": Two Six Technologies
+    "greenhouse:uberfreight": Uber Freight
+    "greenhouse:unconventionalinc": Unconventional
+    "greenhouse:unity3d": Unity
+    "greenhouse:urbancompass": Compass
+    "greenhouse:vardaspace": Varda Space Industries
+    "greenhouse:veeamsoftware": Veeam
+    "greenhouse:voyagertechnologiesinc": Voyager Technologies
+    "greenhouse:x9": "X, the Moonshot Factory"
+    "greenhouse:xai": xAI
+    "greenhouse:xpengmotors": XPENG
+    "greenhouse:yoodliinc": Yoodli
+    "greenhouse:zetaglobal": Zeta Global
+    "greenhouse:ziprecruiter": ZipRecruiter
+    "greenhouse:zone5technologies": Zone 5 Technologies
+    "greenhouse:zoominfo": ZoomInfo
+    "lever:3pillarglobal": 3Pillar
+    "lever:TrilogyFederal": Trilogy Federal
+    "lever:agile-defense": Agile Defense
+    "lever:anavationllc": Anavation
+    "lever:arrivelogistics": Arrive Logistics
+    "lever:arsiem": ARSIEM
+    "lever:atomcomputing": Atom Computing
+    "lever:belvederetrading": Belvedere Trading
+    "lever:bluelightconsulting": Bluelight
+    "lever:brightmachines": Bright Machines
+    "lever:brillio-2": Brillio
+    "lever:bumbleinc": Bumble
+    "lever:cgsfederal": CGS Federal
+    "lever:dnb": "Dun & Bradstreet"
+    "lever:extremenetworks": Extreme Networks
+    "lever:field-ai": FieldAI
+    "lever:hhaexchange": HHAeXchange
+    "lever:ifm-us": Institute of Foundation Models
+    "lever:istaridigital.ai": Istari Digital
+    "lever:life": Life.Church
+    "lever:loftorbital": Loft Orbital
+    "lever:luxurypresence": Luxury Presence
+    "lever:mainspringenergy": Mainspring Energy
+    "lever:matchgroup": Match Group
+    "lever:picklerobot": Pickle Robot
+    "lever:plus-2": PlusAI
+    "lever:pointclickcare": PointClickCare
+    "lever:pt78": Platinum Technologies
+    "lever:redhorsecorp": Redhorse
+    "lever:rgi": RGi
+    "lever:ro": Ro
+    "lever:shieldai": Shield AI
+    "lever:sonarsource": Sonar
+    "lever:standtogether": Stand Together
+    "lever:steerbridge": SteerBridge
+    "lever:synergyecp": Synergy ECP
+    "lever:truezerotech": True Zero Technologies
+    "lever:tutorintelligence": Tutor Intelligence
+    "lever:wyetechllc": Wyetech
+    "rippling:conceptplus": Concept Plus
+    "rippling:momentumcareers": Momentum Engineering
+    "rippling:pdwcareers": Performance Drone Works
+    "smartrecruiters:aditistaffing1": Aditi Staffing
+    "smartrecruiters:aristanetworks": Arista Networks
+    "smartrecruiters:artechinformationsystemllc": Artech Information Systems
+    "smartrecruiters:atriagroupllc": Atria Group
+    "smartrecruiters:bertelsmann-jobs": Bertelsmann
+    "smartrecruiters:bet3651": bet365
+    "smartrecruiters:boschgroup": Bosch
+    "smartrecruiters:captechconsulting": CapTech Consulting
+    "smartrecruiters:cityofnewyork": City of New York
+    "smartrecruiters:harvarduniversity": Harvard University
+    "smartrecruiters:linkedin3": LinkedIn
+    "smartrecruiters:llnl": Lawrence Livermore National Laboratory
+    "smartrecruiters:nbcuniversal3": NBCUniversal
+    "smartrecruiters:prosidianconsulting": ProSidian Consulting
+    "smartrecruiters:renesaselectronics": Renesas Electronics
+    "smartrecruiters:sosi1": SOSi
+    "smartrecruiters:wellmarkinc": Wellmark
+    "workday:aero": The Aerospace Corporation
+    "workday:amat": Applied Materials
+    "workday:analogdevices": Analog Devices
+    "workday:arrowstreetcapital": Arrowstreet Capital
+    "workday:asml": ASML
+    "workday:att": "AT&T"
+    "workday:avav": AeroVironment
+    "workday:bbh": Brown Brothers Harriman
+    "workday:bdx": BD
+    "workday:bigcommerce": BigCommerce
+    "workday:bmo": BMO
+    "workday:boseallaboutme": Bose
+    "workday:bostondynamics": Boston Dynamics
+    "workday:bristolmyerssquibb": Bristol Myers Squibb
+    "workday:cambiahealth": Cambia Health
+    "workday:campbellsoup": "Campbell's"
+    "workday:capgroup": Capital Group
+    "workday:cardinalhealth": Cardinal Health
+    "workday:cat": Caterpillar
+    "workday:clearwateranalytics": Clearwater Analytics
+    "workday:cmu": Carnegie Mellon University
+    "workday:cnx": Concentrix
+    "workday:coke": The Coca-Cola Company
+    "workday:collectorsuniverse": Collectors
+    "workday:collegeboard": College Board
+    "workday:costar": CoStar Group
+    "workday:creditacceptance": Credit Acceptance
+    "workday:crowdstrike": CrowdStrike
+    "workday:curtisswright": Curtiss-Wright
+    "workday:cvshealth": CVS Health
+    "workday:cw": "Cushman & Wakefield"
+    "workday:dentsuaegis": dentsu
+    "workday:directsupply": Direct Supply
+    "workday:dxctechnology": DXC Technology
+    "workday:earlywarning": Early Warning
+    "workday:elevancehealth": Elevance Health
+    "workday:flir": Teledyne FLIR
+    "workday:fmr": Fidelity Investments
+    "workday:geaerospace": GE Aerospace
+    "workday:gehc": GE HealthCare
+    "workday:gfs": Gordon Food Service
+    "workday:ghr": Bank of America
+    "workday:globalfoundries": GlobalFoundries
+    "workday:globusmedical": Globus Medical
+    "workday:gnw": Genworth
+    "workday:greendotcorp": Green Dot
+    "workday:hcsc": HCSC
+    "workday:highmarkhealth": Highmark Health
+    "workday:iheartmedia": iHeartMedia
+    "workday:ingrammicro": Ingram Micro
+    "workday:jci": Johnson Controls
+    "workday:jeffersonhealth": Jefferson Health
+    "workday:jj": "Johnson & Johnson"
+    "workday:lnw": "Light & Wonder"
+    "workday:lplfinancial": LPL Financial
+    "workday:lseg": LSEG
+    "workday:mdtkangaroo": Medtronic
+    "workday:michelinhr": Michelin
+    "workday:motorolasolutions": Motorola Solutions
+    "workday:ms": Morgan Stanley
+    "workday:mtb": "M&T Bank"
+    "workday:ncr": NCR Voyix
+    "workday:ntrs": Northern Trust
+    "workday:nwis": Nightwing
+    "workday:pae": Amentum
+    "workday:paloaltonetworks": Palo Alto Networks
+    "workday:pax8inc": Pax8
+    "workday:pru": Prudential
+    "workday:psu": Penn State
+    "workday:pwc": PwC
+    "workday:quickenloans": Quicken Loans
+    "workday:r1rcm": R1 RCM
+    "workday:rockwellautomation": Rockwell Automation
+    "workday:sec": Samsung Austin Semiconductor
+    "workday:selinc": Schweitzer Engineering Laboratories
+    "workday:servicetitan": ServiceTitan
+    "workday:shi": SHI International
+    "workday:sierraspace": Sierra Space
+    "workday:spgi": "S&P Global"
+    "workday:statestreet": State Street
+    "workday:td": TD Bank
+    "workday:thehartford": The Hartford
+    "workday:thermofisher": Thermo Fisher Scientific
+    "workday:thomsonreuters": Thomson Reuters
+    "workday:tranetechnologies": Trane Technologies
+    "workday:transamerica": Transamerica
+    "workday:tsys": TSYS
+    "workday:tti": TTI (Milwaukee Tool)
+    "workday:umd": University of Maryland
+    "workday:usaa": USAA
+    "workday:usbank": U.S. Bank
+    "workday:vsp": VSP Vision Care
+    "workday:westernalliancebank": Western Alliance Bank
+    "workday:wexinc": WEX
+    "workday:wf": Wells Fargo
+    "workday:wk": Wolters Kluwer
 
 ai:
   # Azure OpenAI deployment names (docs/azure.md). Endpoint and key are in .env.
