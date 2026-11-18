@@ -17,8 +17,17 @@ Azure OpenAI deployments:
 
 | Deployment | Model | Type | Rate limit | Retires |
 |---|---|---|---|---|
-| `text-embedding-3-small` | text-embedding-3-small v1 | GlobalStandard | 150K tokens/min | 2028-02-09 |
-| `gpt-5-mini` | gpt-5-mini 2025-08-07 | GlobalStandard | 200K tokens/min | 2027-07-13 |
+| `text-embedding-3-small` | text-embedding-3-small v1 | GlobalStandard | 1M tokens/min | 2028-02-09 |
+| `gpt-5-mini` | gpt-5-mini 2025-08-07 | GlobalStandard | 1M tokens/min | 2027-07-13 |
+
+The rate limit is the deployment's capacity (`sku.capacity`, in thousands of tokens per minute), set within the subscription's quota per model and region. Capacity is free: billing is per token. Both deployments were first created at 150K and 200K, and the full embedding run hit constant HTTP 429s at 150K; on 2026-11-17 both were raised to the full quota of 1M (the North Central US GlobalStandard quota for each model is 1000). Check the quota before sizing a deployment:
+
+```bash
+az cognitiveservices usage list -l northcentralus \
+  --query "[?contains(name.value,'<model>')].{name:name.value, used:currentValue, limit:limit}" -o table
+```
+
+To change a deployment's capacity, run `az cognitiveservices account deployment create` again with the same `--deployment-name`, model and version and a new `--sku-capacity`; it updates the deployment in place, and running clients pick up the new limit without a restart.
 
 **Change from the P2 design: the chat model is `gpt-5-mini`, not `gpt-4o-mini`.** Azure no longer accepts new gpt-4o-mini deployments (`ServiceModelDeprecating`), the student subscription has no quota for gpt-5.4-mini, and o3-mini / o4-mini retire on 2026-11-19. gpt-5-mini has no Batch deployment type in this region, so LLM seniority uses normal parallel calls instead of the Batch API. It is a reasoning model: calls use `max_completion_tokens` and `reasoning_effort` (no `temperature`).
 
