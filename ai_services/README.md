@@ -14,7 +14,7 @@ Commands: [README.md](../README.md#ai-services-and-graph-pilot).
 ## Notes
 
 - **Embedded text:** `title` + the full description (decided 2026-11-15; `ai.EMBED_MAX_CHARS` only guards the model's 8191-token limit: 9.8% of descriptions exceed 8,000 characters, and a cap there would save about 2.5% of tokens). Postings without a description are embedded from `title + company_name + department` (`embedding_source = title`); without a vector they never appear in hybrid search (pilot, 2026-11-15).
-- **Run time:** the deployment allows 150K tokens/min, so the full initial run (about 73k postings, about 80M tokens) takes about 9 hours and costs about $1.60. Keep the Mac awake (`caffeinate -i`, lid open, on power); if it stops, run the same command again: finished batches are kept in `<output>.parts/` and skipped.
+- **Run time:** the full initial run is 74,468 postings, about 87M tokens, and costs about $1.75. At the original 150K tokens/min it ran about 3 batches/min (about 12 hours); after the deployment was raised to 1M tokens/min (`docs/azure.md`) the same run, without a restart, went to about 25 batches/min (about 930K tokens/min), about 1.5 hours for the whole run. Keep the Mac awake (`caffeinate -i`, lid open, on power); if it stops, run the same command again: finished batches are kept in `<output>.parts/` and skipped.
 - **Search:** the app should use hybrid search (vector + full text), never vector-only. Short title vectors crowd out role-style queries when vectors are used alone.
 
 ## TODO
