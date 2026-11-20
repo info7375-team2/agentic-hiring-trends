@@ -12,6 +12,11 @@
 #   pattern can still use (?i:...) for a case-insensitive part.
 # - exclude: spans matching these are removed from the text before this skill's patterns run,
 #   e.g. "Copilot Studio" for github_copilot or "AWS X-Ray" for ray.
+# - exclude_companies: company_ids whose postings never get this skill, because the skill's name
+#   is the employer's own product or name (OpenAI postings and openai, Anthropic and claude,
+#   Snowflake and snowflake) or another company of the same name (Gemini the crypto exchange,
+#   Cohere Health, Bedrock Robotics). Large platform companies (Google, Microsoft, Amazon) are
+#   not listed: their engineers' use of GCP, Azure or AWS is a real requirement.
 # - Matching is on whole texts, not on a requirements section: a skill named only in a company
 #   or customer description also counts (known limitation, docs/design.md section 6).
 
@@ -54,6 +59,7 @@ skills:
     name: LangGraph
     category: agentic_ai
     patterns: ['\blanggraph\b']
+    exclude_companies: ['ashby:langchain']
   - id: crewai
     name: CrewAI
     category: agentic_ai
@@ -98,12 +104,18 @@ skills:
     case_sensitive: true
     # "LoRA" only in its own casing ("LoRa" is the radio protocol); "DPO" only near another
     # training word, because it is also the Data Protection Officer in privacy notices.
+    # "fine-tune" is also an everyday verb: not when its object is performance, queries,
+    # Kubernetes, alerting, processes, "your existing skills", ... (S4 review, 2026-11-20).
     patterns:
       - '(?i:\bfine[- ]?tun(e|ed|ing)\b)'
       - '\bQ?LoRA\b'
       - '(?i:\brlhf\b)'
       - '(?i:\b(rlhf|sft|ppo|grpo|preference|post[- ]training|fine[- ]?tun\w*)\b[^\n]{0,60}\bdpo\b)'
       - '(?i:\bdpo\b[^\n]{0,60}\b(rlhf|sft|ppo|grpo|preference|post[- ]training|fine[- ]?tun\w*)\b)'
+    exclude:
+      - '(?i:\bfine[- ]?tun(e|ed|es|ing)\s+((and|,)\s+\w+\s+)?((our|the|your|their|its|any|existing|both|of|on|for|them|sophisticated|at least one:?)\s+)*(performance|configurations?|queries|databases?|kubernetes|linux|systems?|infrastructure|processes|alerting|alarms?|monitoring|workflows|requirements|solutions|controls|skills|resources?|servers?|services?|logging|indexing|applications?|implementations?|software|automation|distributed|execution|gameplay|restaurant|low-level|high-volume|container|narration|rest|customer[- ]driven|detail|hardware|compute|ha ?proxy|webapps|amplifier|oracle)\b)'
+      - '(?i:\b(performance|rule|policy|careful) fine[- ]?tun\w*)'
+      - '(?i:\balways fine[- ]?tune:)'
   - id: llm_evaluation
     name: LLM / model evaluation
     category: llm_genai
@@ -116,17 +128,21 @@ skills:
     name: OpenAI / GPT
     category: llm_genai
     patterns: ['\bopenai\b', '\bgpt-?[345]', '\bchatgpt\b']
-    exclude: ['\bazure openai\b', '\bopenai codex\b', '\bopenai agents? sdk\b']
+    # Every Anthropic posting names "GPT-3" as earlier work of its team, not as a tool.
+    exclude: ['\bazure openai\b', '\bopenai codex\b', '\bopenai agents? sdk\b', '\bprior to anthropic, including: gpt-3\b']
+    exclude_companies: ['ashby:openai', 'ashby:openai-deployment-company']
   - id: claude
     name: Claude
     category: llm_genai
     patterns: ['\bclaude\b']
     exclude: ['\bclaude[- ]?code\b', '\bclaude agents? sdk\b']
+    exclude_companies: ['greenhouse:anthropic']
   - id: gemini
     name: Gemini
     category: llm_genai
     case_sensitive: true
     patterns: ['\bGemini\b']
+    exclude_companies: ['greenhouse:gemini']
   - id: llama
     name: Llama
     category: llm_genai
@@ -137,11 +153,13 @@ skills:
     category: llm_genai
     case_sensitive: true
     patterns: ['\bMistral\b']
+    exclude_companies: ['ashby:mistral.ai', 'lever:mistral']
   - id: cohere
     name: Cohere
     category: llm_genai
     case_sensitive: true
     patterns: ['\bCohere\b']
+    exclude_companies: ['ashby:cohere', 'greenhouse:coherehealth']
   - id: hugging_face
     name: Hugging Face
     category: llm_genai
@@ -150,6 +168,7 @@ skills:
     name: LangChain
     category: llm_genai
     patterns: ['\blangchain\b']
+    exclude_companies: ['ashby:langchain']
   - id: llm_inference
     name: LLM inference & serving (vLLM, SGLang, TensorRT-LLM, Triton)
     category: llm_genai
@@ -159,6 +178,7 @@ skills:
     category: llm_genai
     case_sensitive: true
     patterns: ['\bBedrock\b']
+    exclude_companies: ['ashby:bedrock', 'ashby:bedrock-robotics', 'rippling:bedrock-data']
   - id: azure_openai
     name: Azure OpenAI
     category: llm_genai
@@ -166,7 +186,9 @@ skills:
   - id: llm_observability
     name: LLM observability (LangSmith, Langfuse, Arize, Braintrust)
     category: llm_genai
-    patterns: ['\blangsmith\b', '\blangfuse\b', '\barize\b', '\bbraintrust\b']
+    # Braintrust only capitalized: "a braintrust of industry leaders" is the ordinary word.
+    patterns: ['\blangsmith\b', '\blangfuse\b', '\barize\b', '(?-i:\bBraintrust\b)']
+    exclude_companies: ['ashby:braintrust', 'ashby:langchain', 'ashby:langfuse']
   - id: dspy
     name: DSPy
     category: llm_genai
@@ -175,6 +197,7 @@ skills:
     name: LiteLLM
     category: llm_genai
     patterns: ['\blitellm\b']
+    exclude_companies: ['ashby:litellm']
   - id: voice_ai
     name: Voice AI (speech-to-text, text-to-speech)
     category: llm_genai
@@ -203,6 +226,7 @@ skills:
     name: Pinecone
     category: rag_retrieval
     patterns: ['\bpinecone\b']
+    exclude_companies: ['ashby:pinecone']
   - id: pgvector
     name: pgvector
     category: rag_retrieval
@@ -219,6 +243,7 @@ skills:
     name: Qdrant
     category: rag_retrieval
     patterns: ['\bqdrant\b']
+    exclude_companies: ['ashby:qdrant.tech']
   - id: chroma
     name: Chroma
     category: rag_retrieval
@@ -231,6 +256,7 @@ skills:
     name: LlamaIndex
     category: rag_retrieval
     patterns: ['\bllama ?index\b']
+    exclude_companies: ['ashby:llamaindex']
 
   # ---------------------------------------------------------------- ml_mlops
   - id: machine_learning
@@ -321,19 +347,23 @@ skills:
     case_sensitive: true
     patterns: ['(?i:\bgithub copilot\b)', '\bCopilot\b']
     exclude: ['(?i:copilot studio|microsoft 365 copilot|m365 copilot|security copilot|microsoft copilot|dynamics 365 copilot|copilot for (microsoft|sales|service))', '\bAI Copilot\b']
+    exclude_companies: ['ashby:copilot-money']
   - id: cursor
     name: Cursor
     category: ai_coding_tools
     case_sensitive: true
     patterns: ['\bCursor\b']
+    exclude_companies: ['ashby:cursor']
   - id: claude_code
     name: Claude Code
     category: ai_coding_tools
     patterns: ['\bclaude[- ]?code\b']
+    exclude_companies: ['greenhouse:anthropic']
   - id: codex
     name: OpenAI Codex
     category: ai_coding_tools
     patterns: ['\bcodex\b']
+    exclude_companies: ['ashby:openai']
   - id: windsurf
     name: Windsurf
     category: ai_coding_tools
@@ -402,6 +432,7 @@ skills:
     case_sensitive: true
     patterns: ['\bSwift(?:UI)?\b']
     exclude: ['\bThe Swift Group\b', '\bSwift Group\b']
+    exclude_companies: ['workday:swift/wd3/join-swift']
   - id: objective_c
     name: Objective-C
     category: languages
@@ -414,6 +445,7 @@ skills:
     name: Ruby
     category: languages
     patterns: ['\bruby\b']
+    exclude_companies: ['ashby:ruby-labs']
   - id: php
     name: PHP
     category: languages
@@ -547,6 +579,7 @@ skills:
     name: Tailwind CSS
     category: frameworks
     patterns: ['\btailwind\b']
+    exclude_companies: ['ashby:tailwind']
   - id: hibernate
     name: Hibernate
     category: frameworks
@@ -642,6 +675,7 @@ skills:
     case_sensitive: true
     patterns: ['\bUnity(?:3D)?\b']
     exclude: ['\bUnity Catalog\b']
+    exclude_companies: ['greenhouse:unity3d']
   - id: unreal
     name: Unreal Engine
     category: frameworks
@@ -665,6 +699,7 @@ skills:
     name: Docker
     category: cloud_devops
     patterns: ['\bdocker\b']
+    exclude_companies: ['ashby:docker']
   - id: kubernetes
     name: Kubernetes
     category: cloud_devops
@@ -679,6 +714,7 @@ skills:
     category: cloud_devops
     case_sensitive: true
     patterns: ['\bHelm\b', '\b[Hh]elm charts?\b']
+    exclude_companies: ['ashby:helm-ai', 'gem:helm-health']
   - id: terraform
     name: Terraform
     category: cloud_devops
@@ -711,6 +747,7 @@ skills:
     category: cloud_devops
     case_sensitive: true
     patterns: ['\bChef\b']
+    exclude_companies: ['gem:chef-robotics']
   - id: puppet
     name: Puppet
     category: cloud_devops
@@ -754,14 +791,17 @@ skills:
     name: Prometheus
     category: cloud_devops
     patterns: ['\bprometheus\b']
+    exclude_companies: ['ashby:prometheus']
   - id: grafana
     name: Grafana
     category: cloud_devops
     patterns: ['\bgrafana\b']
+    exclude_companies: ['greenhouse:grafanalabs']
   - id: datadog
     name: Datadog
     category: cloud_devops
     patterns: ['\bdatadog\b']
+    exclude_companies: ['greenhouse:datadog']
   - id: new_relic
     name: New Relic
     category: cloud_devops
@@ -783,16 +823,19 @@ skills:
     name: Service mesh (Istio, Envoy)
     category: cloud_devops
     patterns: ['\bistio\b', '\bservice mesh\b', '\benvoy\b']
+    exclude_companies: ['ashby:envoy']
   - id: cloudflare
     name: Cloudflare
     category: cloud_devops
     patterns: ['\bcloudflare\b']
+    exclude_companies: ['greenhouse:cloudflare']
   - id: temporal
     name: Temporal
     category: cloud_devops
     case_sensitive: true
     patterns: ['\bTemporal\b']
     exclude: ['\bTemporal (data|reasoning|patterns?|logic|analysis|graphs?|models?)\b']
+    exclude_companies: ['ashby:temporal', 'greenhouse:temporaltechnologies']
 
   # ---------------------------------------------------------------- data
   - id: postgresql
@@ -816,10 +859,12 @@ skills:
     name: MongoDB
     category: data
     patterns: ['\bmongo(db)?\b']
+    exclude_companies: ['greenhouse:mongodb']
   - id: redis
     name: Redis
     category: data
     patterns: ['\bredis\b']
+    exclude_companies: ['ashby:redis']
   - id: memcached
     name: Memcached
     category: data
@@ -856,10 +901,12 @@ skills:
     name: Supabase
     category: data
     patterns: ['\bsupabase\b']
+    exclude_companies: ['ashby:supabase']
   - id: clickhouse
     name: ClickHouse
     category: data
     patterns: ['\bclickhouse\b']
+    exclude_companies: ['ashby:clickhouse', 'greenhouse:clickhouse']
   - id: duckdb
     name: DuckDB
     category: data
@@ -899,10 +946,13 @@ skills:
     category: data
     case_sensitive: true
     patterns: ['\bSnowflake\b']
+    exclude: ['\bSnowflake Ventures\b']   # an investor named in company introductions
+    exclude_companies: ['ashby:snowflake']
   - id: databricks
     name: Databricks
     category: data
     patterns: ['\bdatabricks\b']
+    exclude_companies: ['greenhouse:databricks']
   - id: bigquery
     name: BigQuery
     category: data
@@ -948,6 +998,7 @@ skills:
     name: Fivetran
     category: data
     patterns: ['\bfivetran\b']
+    exclude_companies: ['greenhouse:fivetran']
   - id: etl
     name: ETL / ELT
     category: data

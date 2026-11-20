@@ -5,7 +5,7 @@ import unittest
 import duckdb
 import pandas as pd
 
-from etl.classify import load_taxonomy, match_skills, skill_match_select, taxonomy_tables
+from etl.classify import drop_excluded_companies, load_taxonomy, match_skills, skill_match_select, taxonomy_tables
 from etl.common import load_settings, project_path
 from etl.review import match_snippet
 
@@ -54,6 +54,24 @@ class SkillRuleTest(unittest.TestCase):
         ("Post-training with SFT and DPO", "fine_tuning", True),
         ("Long-range LoRa radio links", "fine_tuning", False),
         ("Parameter-efficient tuning with LoRA", "fine_tuning", True),
+        # fine-tune as an everyday verb (S4 review, 2026-11-20)
+        ("Ability to configure and fine tune at least one: HA Proxy, Apache, Nginx", "fine_tuning", False),
+        ("3+ years of experience with fine tuning Kubernetes and the host OS", "fine_tuning", False),
+        ("You can fine-tune your existing skills and learn new ones", "fine_tuning", False),
+        ("Profile, debug, and fine-tune performance with JFR", "fine_tuning", False),
+        ("Always fine-tune: We stay curious, seek feedback", "fine_tuning", False),
+        ("Experience with fine-tuning language models", "fine_tuning", True),
+        ("Fine-tune the model on customer data", "fine_tuning", True),
+        ("Training and fine-tuning detection models (YOLO, DETR)", "fine_tuning", True),
+        ("Detection rule fine-tuning to reduce false positives", "fine_tuning", False),
+        ("Data collection, task-specific fine-tuning, and evaluation design", "fine_tuning", True),
+        # Snowflake Ventures, braintrust, Anthropic's GPT-3 boilerplate (S4 review, 2026-11-20)
+        ("Backed by Menlo Ventures, M12, Snowflake Ventures and others", "snowflake", False),
+        ("BigQuery, Snowflake, Redshift", "snowflake", True),
+        ("Supported by a braintrust of industry leaders", "llm_observability", False),
+        ("Evals with LangSmith or Braintrust", "llm_observability", True),
+        ("Directions our team worked on prior to Anthropic, including: GPT-3, Circuit-Based Interpretability", "openai", False),
+        ("Experience with GPT-4 and Claude", "openai", True),
         # MCP: not Microsoft certifications
         ("Build MCP servers for our agents", "mcp", True),
         ("Agents, MCP, context management", "mcp", True),
@@ -100,6 +118,27 @@ class SkillRuleTest(unittest.TestCase):
         con.register("texts", pd.DataFrame({"job_id": ["a"], "text": ["Python, python and PYTHON"]}))
         hits = match_skills(con, "SELECT job_id, text FROM texts", TAXONOMY["skills"])
         self.assertEqual(hits["skill_id"].tolist().count("python"), 1)
+
+
+class ExcludeCompaniesTest(unittest.TestCase):
+    def test_employer_product_is_dropped(self) -> None:
+        con = duckdb.connect()
+        con.register("clean_job", pd.DataFrame({
+            "job_id": ["a", "b", "c"],
+            "company_id": ["ashby:openai", "greenhouse:other", "greenhouse:gemini"],
+        }))
+        hits = pd.DataFrame({
+            "job_id": ["a", "a", "b", "c"],
+            "skill_id": ["openai", "python", "openai", "gemini"],
+        })
+        kept = drop_excluded_companies(con, hits, TAXONOMY["skills"])
+        self.assertEqual(sorted(zip(kept["job_id"], kept["skill_id"])), [("a", "python"), ("b", "openai")])
+
+    def test_taxonomy_lists_company_ids(self) -> None:
+        _, skills = taxonomy_tables(TAXONOMY)
+        excluded = dict(zip(skills["skill_id"], skills["exclude_companies"]))
+        self.assertIn("greenhouse:anthropic", excluded["claude"])
+        self.assertEqual(excluded["python"], [])
 
 
 class MatchSnippetTest(unittest.TestCase):

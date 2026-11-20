@@ -5,12 +5,15 @@ config/settings.yaml, skills in config/skill_taxonomy.yaml):
 - `role_family`: from the title, the first matching family in the order ML/AI, Data,
   DevOps/SRE/Platform, Mobile, Full-stack, Frontend, Backend; otherwise General SWE.
 - `title_seniority`: from the title. Spans such as "Member of Technical Staff" are removed
-  first, then the levels Intern, Staff+, Senior, Mid, Entry are checked in that order and the
-  first match wins. NULL when no rule matches: postings with a description then go to the LLM
+  first, then a company's own ladder (`company_levels`, e.g. Netflix "Engineer 5" is Senior), then
+  the levels Intern, Staff+, Senior, Mid, Entry in that order; the first match wins. NULL when no
+  rule matches: postings with a description then go to the LLM
   step (`data/exchange/needs_llm_seniority.parquet`), the others stay Unknown.
 - Skills: a posting has a skill when one of the skill's patterns matches its title plus
   `description_text` (the title only when there is no description), after the skill's
-  `exclude` spans are replaced by a space. Patterns are RE2 and run in DuckDB.
+  `exclude` spans are replaced by a space. Patterns are RE2 and run in DuckDB. Postings of the
+  skill's `exclude_companies` (the employer's own product or a company of the same name) never
+  get it.
 
 Writes the DuckDB tables `classify_job` (PK `job_id`: `role_family`, `title_seniority`),
 `skill_category`, `skill_dictionary` and `job_skill` (PK `job_id` + `skill_id`), and the
@@ -43,7 +46,7 @@ logger = logging.getLogger(__name__)
 SENIORITY_LEVELS = ("Intern", "Entry", "Mid", "Senior", "Staff+")
 ID_RE = re.compile(r"[a-z][a-z0-9_]*")
 CATEGORY_KEYS = {"id", "name", "is_ai"}
-SKILL_KEYS = {"id", "name", "category", "patterns", "case_sensitive", "exclude"}
+SKILL_KEYS = {"id", "name", "category", "patterns", "case_sensitive", "exclude", "exclude_companies"}
 
 
 @dataclass(frozen=True)
@@ -54,19 +57,30 @@ class TitleRules:
     default_family: str
     strip: list[re.Pattern[str]]
     levels: list[tuple[str, list[re.Pattern[str]]]]
+    # company_id -> its own ladder, checked before `levels`; a level None means "no level".
+    company_levels: dict[str, list[tuple[str | None, list[re.Pattern[str]]]]]
 
     @classmethod
     def from_settings(cls, cfg: dict) -> TitleRules:
         sen = cfg["seniority"]
-        levels = [(lvl["name"], [re.compile(p, re.I) for p in lvl["patterns"]]) for lvl in sen["levels"]]
-        unknown = {name for name, _ in levels} - set(SENIORITY_LEVELS)
-        if unknown:
-            raise ValueError(f"Unknown seniority levels in settings: {sorted(unknown)}")
+
+        def compile_levels(raw: list[dict], allow_none: bool) -> list[tuple[str | None, list[re.Pattern[str]]]]:
+            levels = [(lvl["name"], [re.compile(p, re.I) for p in lvl["patterns"]]) for lvl in raw]
+            unknown = {name for name, _ in levels} - set(SENIORITY_LEVELS) - ({None} if allow_none else set())
+            if unknown:
+                raise ValueError(f"Unknown seniority levels in settings: {sorted(map(str, unknown))}")
+            return levels
+
+        company_levels = {}
+        for ladder in sen.get("company_levels", []):
+            for company_id in ladder["companies"]:
+                company_levels[company_id] = compile_levels(ladder["levels"], allow_none=True)
         return cls(
             families=[(f["name"], re.compile(f["pattern"], re.I)) for f in cfg["role_family"]],
             default_family=cfg["default_role_family"],
             strip=[re.compile(p, re.I) for p in sen.get("strip", [])],
-            levels=levels,
+            levels=compile_levels(sen["levels"], allow_none=False),
+            company_levels=company_levels,
         )
 
     def role_family(self, title: str | None) -> str:
@@ -76,10 +90,13 @@ class TitleRules:
                 return name
         return self.default_family
 
-    def seniority(self, title: str | None) -> str | None:
+    def seniority(self, title: str | None, company_id: str | None = None) -> str | None:
         text = title or ""
         for pattern in self.strip:
             text = pattern.sub(" ", text)
+        for name, patterns in self.company_levels.get(company_id or "", []):
+            if any(p.search(text) for p in patterns):
+                return name
         for name, patterns in self.levels:
             if any(p.search(text) for p in patterns):
                 return name
@@ -87,20 +104,25 @@ class TitleRules:
 
 
 def classify_titles(titles: pd.DataFrame, rules: TitleRules) -> pd.DataFrame:
-    """Return `job_id`, `role_family`, `title_seniority` for a frame with `job_id` and `title`."""
-    # Many postings share a title, so each distinct title is classified once.
+    """Return `job_id`, `role_family`, `title_seniority` for a frame with `job_id`, `title` and
+    optionally `company_id` (needed for company ladders)."""
+    # Many postings share a title, so each distinct title is classified once; postings of a
+    # company with its own ladder are classified one by one.
     distinct = pd.Series(titles["title"].fillna("").unique())
     family = dict(zip(distinct, distinct.map(rules.role_family)))
     seniority = dict(zip(distinct, distinct.map(rules.seniority)))
     t = titles["title"].fillna("")
-    return pd.DataFrame(
-        {"job_id": titles["job_id"], "role_family": t.map(family), "title_seniority": t.map(seniority)}
-    )
+    level = t.map(seniority)
+    if "company_id" in titles and rules.company_levels:
+        own = titles["company_id"].isin(list(rules.company_levels))
+        level = level.astype(object)
+        level[own] = [rules.seniority(title, cid) for title, cid in zip(t[own], titles["company_id"][own])]
+    return pd.DataFrame({"job_id": titles["job_id"], "role_family": t.map(family), "title_seniority": level})
 
 
 def build_classify_job(con: duckdb.DuckDBPyConnection, rules: TitleRules) -> int:
     """Rebuild `classify_job` from `clean_job`."""
-    titles = con.execute("SELECT job_id, title FROM clean_job ORDER BY job_id").df()
+    titles = con.execute("SELECT job_id, title, company_id FROM clean_job ORDER BY job_id").df()
     result = classify_titles(titles, rules)
     con.register("classified", result)
     try:
@@ -163,6 +185,9 @@ def load_taxonomy(path: Path) -> dict[str, Any]:
             problems.append(f"skill {s.get('id')}: unknown category {s.get('category')!r}")
         if not s.get("patterns"):
             problems.append(f"skill {s.get('id')}: no patterns")
+        companies = s.get("exclude_companies", [])
+        if not isinstance(companies, list) or not all(isinstance(c, str) and ":" in c for c in companies):
+            problems.append(f"skill {s.get('id')}: exclude_companies must be a list of company_ids")
     if problems:
         raise ValueError("Invalid skill taxonomy:\n  " + "\n  ".join(problems))
     return tax
@@ -178,10 +203,11 @@ def taxonomy_tables(tax: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
     skills = pd.DataFrame(
         [
             (s["id"], s["name"], s["category"], is_ai[s["category"]], list(s["patterns"]),
-             bool(s.get("case_sensitive", False)), list(s.get("exclude", [])))
+             bool(s.get("case_sensitive", False)), list(s.get("exclude", [])), list(s.get("exclude_companies", [])))
             for s in tax["skills"]
         ],
-        columns=["skill_id", "skill_name", "category_id", "is_ai_skill", "patterns", "case_sensitive", "exclude"],
+        columns=["skill_id", "skill_name", "category_id", "is_ai_skill", "patterns", "case_sensitive", "exclude",
+                 "exclude_companies"],
     )
     return categories, skills
 
@@ -225,12 +251,37 @@ JOB_TEXT_QUERY = """
 """
 
 
+def drop_excluded_companies(con: duckdb.DuckDBPyConnection, hits: pd.DataFrame, skills: list[dict[str, Any]]) -> pd.DataFrame:
+    """Remove (`job_id`, `skill_id`) pairs whose posting belongs to one of the skill's `exclude_companies`."""
+    excluded = pd.DataFrame(
+        [(s["id"], c) for s in skills for c in s.get("exclude_companies", [])], columns=["skill_id", "company_id"]
+    )
+    if excluded.empty:
+        return hits
+    con.register("hits_in", hits)
+    con.register("excluded_in", excluded)
+    try:
+        kept = con.execute(
+            """
+            SELECT h.job_id, h.skill_id FROM hits_in h JOIN clean_job c USING (job_id)
+            ANTI JOIN excluded_in e ON e.skill_id = h.skill_id AND e.company_id = c.company_id
+            ORDER BY h.job_id, h.skill_id
+            """
+        ).df()
+    finally:
+        con.unregister("hits_in")
+        con.unregister("excluded_in")
+    logger.info("Dropped %d posting-skill pairs of the skills' exclude_companies", len(hits) - len(kept))
+    return kept
+
+
 def build_skill_tables(con: duckdb.DuckDBPyConnection, tax: dict[str, Any]) -> int:
     """Rebuild `skill_category`, `skill_dictionary` and `job_skill` from the taxonomy and `clean_job`."""
     categories, skills = taxonomy_tables(tax)
     start = time.monotonic()
     hits = match_skills(con, JOB_TEXT_QUERY, tax["skills"])
     logger.info("Matched %d skills in %.0f s: %d posting-skill pairs", len(skills), time.monotonic() - start, len(hits))
+    hits = drop_excluded_companies(con, hits, tax["skills"])
     for name, frame in (("categories_df", categories), ("skills_df", skills), ("hits_df", hits)):
         con.register(name, frame)
     try:

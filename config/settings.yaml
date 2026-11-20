@@ -686,11 +686,19 @@ classify:
   # comes before Frontend: "Full Stack Engineer (Java/React)" is full-stack, React is its stack.
   # Words that start or end with a non-word character (".NET", "C#", "A.I.") sit outside the
   # \b(...)\b groups: a word boundary next to "." or "#" needs a letter or digit on the other side.
+  # ML/AI also covers model-building titles without an "AI" word ("Foundation Models", "Post-
+  # Training", "Evals"); a bare "Evaluation" is left out (hardware "Test & Evaluation" titles).
+  # Data covers data pipeline, warehouse, data platform and analytics engineering, including
+  # "Software Engineer, Data (Platform)" titles (S4 review, 2026-11-20).
+  # A "Backend Platform / Infrastructure" team is Backend, so that phrase is checked before the
+  # Platform words of DevOps/SRE/Platform; a family can appear more than once in this list.
   role_family:
     - name: ML/AI
-      pattern: '\b(machine learning|ml|mlops|ai|artificial intelligence|llms?|gen ?ai|generative|deep learning|computer vision|nlp|perception|inference|applied (ai|ml)|agents?|agentic)\b|\ba\.i\.'
+      pattern: '\b(machine learning|ml|mlops|ai|artificial intelligence|llms?|gen ?ai|generative|deep learning|computer vision|nlp|perception|inference|applied (ai|ml)|agents?|agentic)\b|\ba\.i\.|\b(foundation|frontier|language|world|reasoning|diffusion) models?\b|\bmodel (training|development|evaluations?|serving|distillation)\b|\b(pre|post|mid)[- ]?training\b|\bevals?\b'
     - name: Data
       pattern: '\b(data|analytics|etl|big data|databases?|dbt|spark|warehouse|bi)\b'
+    - name: Backend
+      pattern: '\bback[- ]?end (platform|infrastructure|infra)\b'
     - name: DevOps/SRE/Platform
       pattern: '\b(devops|dev ops|devsecops|sre|site reliability|systems? reliability|reliability|platform|infrastructure|infra|cloud|build|release|kubernetes|production engineer)\b'
     - name: Mobile
@@ -700,7 +708,7 @@ classify:
     - name: Frontend
       pattern: '\b(front[- ]?end|ui|ux engineer|javascript|react(\.?js)?|angular|vue(\.?js)?|design engineer)\b'
     - name: Backend
-      pattern: '\b(back[- ]?end|server[- ]side|api|apis|java|j2ee|golang|scala|ruby|rails|node(\.?js)?|distributed systems|php|elixir|rust|python)\b|\.net\b|\bc#|(?-i:\bGo\b)(?!-)'
+      pattern: '\b(back[- ]?end|server[- ]side|api|apis|java|j2ee|golang|scala|ruby|rails|node(\.?js)?|distributed systems|php|elixir|rust|python|graphql)\b|\.net\b|\bc#|(?-i:\bGo\b)(?!-)'
   default_role_family: General SWE
   # Title seniority: spans matching `strip` are removed first ("Member of Technical Staff" is a
   # generic level, not Staff+); then the levels are checked in this order and the first match
@@ -708,12 +716,28 @@ classify:
   # II/III", "Senior / Staff") takes its higher level. Roman numerals are matched case-sensitively
   # as whole words; numbers only after a role word ("Engineer 2", "SDE3", "Level 5").
   # No match = NULL: the LLM step decides for postings with a description, others are Unknown.
+  # Titles that name no level on their own are left to the LLM: "Associate" (Entry at some
+  # companies, "Associate Member of Technical Staff" at Salesforce, but 2-5 years at banks and
+  # asset managers) and bank grades such as AVP / VP (S4 review, 2026-11-20).
   seniority:
     strip:
       - '\bmember of (the )?technical staff\b'
       - '\bstaff aug\w*'
       - '\bfellowship\b'
-      - '\bassociate (director|manager)\b'
+    # Company ladders checked before `levels` for the listed company_ids; a level `null` means
+    # no level from the title (the LLM decides). Netflix numbers its levels: L4 is mid, L5
+    # senior, L6 staff, L7 principal; L3 is left to the LLM.
+    company_levels:
+      - companies: ['workday:netflix/wd108/netflix']
+        levels:
+          - name: Mid
+            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*4\b']
+          - name: Senior
+            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*5\b']
+          - name: Staff+
+            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*[67]\b']
+          - name: null
+            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*3\b']
     levels:
       - name: Intern
         patterns: ['\b(intern|interns|internship|co-?op)\b']
@@ -732,11 +756,13 @@ classify:
           - '\b(engineer|developer|programmer|sde|swe|sdet|architect|professional|level|lvl)\s*[-,]?\s*(?:(?:i|1)\s*/\s*)?(ii|2)\b'
           - '(?-i:\bII\b)'
           - '\bmid[- ]?(level|career)\b'
+          # A bare "Mid" ("Data Engineer, Mid"), but not Mid-Training / Mid-Tier / Mid-Atlantic.
+          - '\bmid\b(?![- ]?(training|tier|atlantic|frequency))'
           - '\bintermediate\b'
       - name: Entry
         patterns:
           - '\b(new|recent|university|college) grad(uate)?s?\b'
-          - '\b(graduate|grad|entry[- ]?level|entry|junior|jr\.?|associate|early[- ]career|apprentice)\b'
+          - '\b(graduate|grad|entry[- ]?level|entry|junior|jr\.?|early[- ]career|apprentice)\b'
           - '\b(engineer|developer|programmer|sde|swe|sdet|architect|professional|level|lvl)\s*[-,]?\s*(i|1)\b'
           - '(?-i:\bI\b)'
   # Manual review samples (python -m etl.review s4); results in the S4 shared document.
