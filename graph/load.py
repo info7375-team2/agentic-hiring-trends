@@ -11,7 +11,21 @@ deterministic (label, endpoints, period, seniority), so re-running upserts inste
 duplicating: vertices are created once and their properties replaced, and edges are created
 once and their counts updated.
 
+Order: upsert vertices, upsert edges, write Skill metrics (`graph.analytics`), then prune, so a
+failure part-way never leaves the graph emptier than before.
+
+- `--prune` drops stale edges. Groups are (label, period); BELONGS_TO has no period and is its
+  own group per label. For every group present in the new edges file, edges of that group whose
+  id is not in the file are dropped; groups absent from the file are left alone (a file with
+  only 2026 keeps 2023-2025). Vertices of the file's labels missing from the file are reported.
+- `--prune-vertices` also drops those vertices (Gremlin drops their edges with them).
+- `--dry-run` reads the graph and logs what would be upserted and dropped, and changes nothing.
+- `--no-metrics` skips writing `community_<year>` / `centrality_<year>` onto Skill vertices.
+
+The daily refresh passes `--prune`; `--prune-vertices` stays a manual step.
+
 Usage: python -m graph.load [--vertices PATH] [--edges PATH] [--workers N]
+                            [--prune] [--prune-vertices] [--dry-run] [--no-metrics]
 """
 
 from __future__ import annotations
@@ -29,6 +43,7 @@ from gremlin_python.driver import client, serializer
 from tqdm import tqdm
 
 from etl.common import load_env, load_settings, project_path, setup_logging
+from graph import analytics
 from shared.cosmos_ids import encode_cosmos_id
 
 logger = logging.getLogger(__name__)
@@ -59,11 +74,25 @@ def get_client(settings: dict[str, Any], pool_size: int) -> client.Client:
     )
 
 
+DEFAULT_DROP_BATCH = 100
+
+LIST_EDGE_IDS = "g.E().hasLabel(lbl).has('period', period).id()"
+LIST_EDGE_IDS_NO_PERIOD = "g.E().hasLabel(lbl).hasNot('period').id()"
+LIST_VERTEX_IDS = "g.V().hasLabel(lbl).id()"
+
+EdgeGroup = tuple[str, str | None]  # (label, period); period None for edges without one
+
+
+def fetch(gremlin: client.Client, query: str, bindings: dict[str, Any]) -> tuple[list[Any], float]:
+    """Run one query; return its results and request charge in RU."""
+    result_set = gremlin.submit(query, bindings)
+    items = result_set.all().result()
+    return list(items or []), float(result_set.status_attributes.get("x-ms-total-request-charge", 0))
+
+
 def submit(gremlin: client.Client, query: str, bindings: dict[str, Any]) -> float:
     """Run one query; return its request charge in RU."""
-    result_set = gremlin.submit(query, bindings)
-    result_set.all().result()
-    return float(result_set.status_attributes.get("x-ms-total-request-charge", 0))
+    return fetch(gremlin, query, bindings)[1]
 
 
 def _value(v: Any) -> Any | None:
@@ -108,21 +137,135 @@ def run_all(gremlin: client.Client, queries: list[tuple[str, dict]], workers: in
     return sum(charges)
 
 
-def load(vertices_path: Path, edges_path: Path, workers: int, settings: dict[str, Any]) -> None:
-    vertices = pd.read_parquet(vertices_path).to_dict("records")
-    edges = pd.read_parquet(edges_path).to_dict("records")
+def edge_groups(edges: list[dict[str, Any]]) -> dict[EdgeGroup, set[str]]:
+    """Deterministic edge ids of the new file, per (label, period) group."""
+    groups: dict[EdgeGroup, set[str]] = {}
+    for e in edges:
+        period = _value(e.get("period"))
+        groups.setdefault((e["label"], None if period is None else str(period)), set()).add(edge_id(e))
+    return groups
+
+
+def _list_edge_query(group: EdgeGroup) -> tuple[str, dict[str, Any]]:
+    label, period = group
+    if period is None:
+        return LIST_EDGE_IDS_NO_PERIOD, {"lbl": label}
+    return LIST_EDGE_IDS, {"lbl": label, "period": period}
+
+
+def stale_edges(gremlin: client.Client, groups: dict[EdgeGroup, set[str]]) -> tuple[dict[EdgeGroup, list[str]], float]:
+    """Existing edge ids of each group in the file that the file no longer contains."""
+    stale, ru = {}, 0.0
+    for group in sorted(groups, key=lambda g: (g[0], g[1] or "")):
+        existing, charge = fetch(gremlin, *_list_edge_query(group))
+        ru += charge
+        stale[group] = sorted(str(i) for i in existing if str(i) not in groups[group])
+    return stale, ru
+
+
+def stale_vertices(gremlin: client.Client, vertices: list[dict[str, Any]]) -> tuple[dict[str, list[str]], float]:
+    """Per vertex label in the file, graph vertex ids (encoded) missing from the file."""
+    wanted: dict[str, set[str]] = {}
+    for v in vertices:
+        wanted.setdefault(v["label"], set()).add(encode_cosmos_id(v["id"]))
+    stale, ru = {}, 0.0
+    for label in sorted(wanted):
+        existing, charge = fetch(gremlin, LIST_VERTEX_IDS, {"lbl": label})
+        ru += charge
+        stale[label] = sorted(str(i) for i in existing if str(i) not in wanted[label])
+    return stale, ru
+
+
+def drop_queries(kind: str, ids: list[str], batch: int) -> list[tuple[str, dict[str, Any]]]:
+    """`g.E(id0, id1, ...).drop()` (kind "E") or `g.V(...)` in chunks of `batch`, ids as bindings."""
+    if kind not in ("E", "V"):
+        raise ValueError(f"kind must be 'E' or 'V', got {kind!r}")
+    queries = []
+    for start in range(0, len(ids), batch):
+        chunk = ids[start:start + batch]
+        names = [f"id{n}" for n in range(len(chunk))]
+        queries.append((f"g.{kind}({', '.join(names)}).drop()", dict(zip(names, chunk))))
+    return queries
+
+
+def _log_stale(what: str, stale: dict[Any, list[str]], dry_run: bool) -> None:
+    verb = "would drop" if dry_run else "dropping"
+    for group, ids in stale.items():
+        logger.info("%s %s: %d stale, %s", what, group, len(ids), verb if ids else "nothing to drop")
+
+
+def prune(gremlin: client.Client, vertices: list[dict[str, Any]], edges: list[dict[str, Any]], *,
+          workers: int, batch: int, drop_edges: bool, drop_vertices: bool, dry_run: bool) -> float:
+    """List stale edges and vertices, log them, and drop the requested kinds unless `dry_run`."""
+    ru = 0.0
+    groups = edge_groups(edges)
+    labels = sorted({label for label, _ in groups})
+    logger.info("Pruning edge groups present in the file only; other groups are left alone (labels: %s)",
+                ", ".join(labels))
+    edges_stale, charge = stale_edges(gremlin, groups)
+    ru += charge
+    _log_stale("Edges", edges_stale, dry_run or not drop_edges)
+    vertices_stale, charge = stale_vertices(gremlin, vertices)
+    ru += charge
+    _log_stale("Vertices", vertices_stale, dry_run or not drop_vertices)
+    if dry_run:
+        return ru
+    if drop_edges:
+        ids = [i for group_ids in edges_stale.values() for i in group_ids]
+        ru += run_all(gremlin, drop_queries("E", ids, batch), workers, "drop edges")
+    if drop_vertices:
+        ids = [i for label_ids in vertices_stale.values() for i in label_ids]
+        ru += run_all(gremlin, drop_queries("V", ids, batch), workers, "drop vertices")
+    return ru
+
+
+def load_records(gremlin: client.Client, vertices: list[dict[str, Any]], edges: list[dict[str, Any]],
+                 settings: dict[str, Any], *, workers: int = 8, prune_edges: bool = False,
+                 prune_vertices: bool = False, dry_run: bool = False, metrics: bool = True) -> float:
+    """Upsert vertices, upsert edges, write Skill metrics, then prune; return the total RU."""
     known = {v["id"] for v in vertices}
     dangling = [e for e in edges if e["out_id"] not in known or e["in_id"] not in known]
     if dangling:
         raise ValueError(f"{len(dangling)} edges point to vertices missing from the vertices file")
 
-    gremlin = get_client(settings, pool_size=workers)
-    try:
+    ru = 0.0
+    if dry_run:
+        logger.info("Dry run: would upsert %d vertices and %d edges", len(vertices), len(edges))
+    else:
         ru_v = run_all(gremlin, [vertex_query(v) for v in vertices], workers, "vertices")
         ru_e = run_all(gremlin, [edge_query(e) for e in edges], workers, "edges")
+        logger.info("Upserted %d vertices (%.0f RU) and %d edges (%.0f RU)", len(vertices), ru_v, len(edges), ru_e)
+        ru += ru_v + ru_e
+        if metrics:
+            seed, resolution = analytics.graph_settings(settings)
+            table = analytics.skill_metrics(pd.DataFrame(vertices), pd.DataFrame(edges),
+                                            seed=seed, resolution=resolution)
+            years = table["period"].astype(str).str.fullmatch(r"\d{4}")
+            if not years.all():  # e.g. pilot files with monthly periods
+                logger.warning("Skipping metrics for non-year periods: %s",
+                               sorted(table.loc[~years, "period"].unique()))
+                table = table[years]
+            ru_m = run_all(gremlin, analytics.metrics_queries(table), workers, "skill metrics")
+            logger.info("Wrote metrics for %d (skill, year) rows (%.0f RU)", len(table), ru_m)
+            ru += ru_m
+    if prune_edges or prune_vertices or dry_run:
+        batch = int((settings.get("graph") or {}).get("DROP_BATCH", DEFAULT_DROP_BATCH))
+        ru_p = prune(gremlin, vertices, edges, workers=workers, batch=batch, drop_edges=prune_edges,
+                     drop_vertices=prune_vertices, dry_run=dry_run)
+        logger.info("Prune step: %.0f RU", ru_p)
+        ru += ru_p
+    return ru
+
+
+def load(vertices_path: Path, edges_path: Path, workers: int, settings: dict[str, Any], **options: bool) -> None:
+    vertices = pd.read_parquet(vertices_path).to_dict("records")
+    edges = pd.read_parquet(edges_path).to_dict("records")
+    gremlin = get_client(settings, pool_size=workers)
+    try:
+        ru = load_records(gremlin, vertices, edges, settings, workers=workers, **options)
     finally:
         gremlin.close()
-    logger.info("Upserted %d vertices (%.0f RU) and %d edges (%.0f RU)", len(vertices), ru_v, len(edges), ru_e)
+    logger.info("Total %.0f RU", ru)
 
 
 def main() -> None:
@@ -132,9 +275,15 @@ def main() -> None:
     parser.add_argument("--vertices", default=f"{exchange}/graph_vertices.parquet")
     parser.add_argument("--edges", default=f"{exchange}/graph_edges.parquet")
     parser.add_argument("--workers", type=int, default=8, help="parallel requests")
+    parser.add_argument("--prune", action="store_true", help="drop stale edges of the groups in the file")
+    parser.add_argument("--prune-vertices", action="store_true", help="drop vertices missing from the file")
+    parser.add_argument("--dry-run", action="store_true", help="log what would change; write nothing")
+    parser.add_argument("--metrics", action=argparse.BooleanOptionalAction, default=True,
+                        help="write community_<year> / centrality_<year> onto Skill vertices")
     args = parser.parse_args()
     setup_logging()
-    load(project_path(args.vertices), project_path(args.edges), args.workers, settings)
+    load(project_path(args.vertices), project_path(args.edges), args.workers, settings,
+         prune_edges=args.prune, prune_vertices=args.prune_vertices, dry_run=args.dry_run, metrics=args.metrics)
 
 
 if __name__ == "__main__":

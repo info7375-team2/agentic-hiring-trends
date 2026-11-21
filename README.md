@@ -153,7 +153,7 @@ python -m graph.pilot_graph build
 python -m graph.load --vertices data/pilot/graph_vertices.parquet --edges data/pilot/graph_edges.parquet
 python -m graph.pilot_graph demo
 
-# Clean up (both must be done before the real P3 loads)
+# Clean up (both done on 2026-11-21; the pilot database and graph no longer exist)
 python -m ai_services.pilot_search delete
 python -m graph.pilot_graph delete
 
@@ -162,3 +162,23 @@ python -m unittest discover tests
 ```
 
 Step 1 replaces `data/staging.duckdb`; skip it if that file holds a full load you want to keep, and run it in a separate checkout instead. Without `--input` / `--output` / `--vertices` / `--edges`, `ai_services.embeddings` and `graph.load` read and write `data/exchange/` (the real exchange files).
+
+## Agent and graph load
+
+```bash
+# Agent (P2 section 10): five tools over NoSQL and Gremlin; trends read the hand-written sample until S7
+python -m app.agent "Which skills are paired with Java now vs 2024?"
+python -m app.demo                     # 15 demo questions → app/demo_questions.md
+
+# One tool at a time
+python -m ai_services.search "java developer" --role Backend
+python -m ai_services.trends skill:mcp --since 2026-04 --fixture
+python -m graph.queries co-occurring skill:java --year 2026
+
+# Real graph load, after S6 writes graph_vertices.parquet / graph_edges.parquet
+python -m graph.analytics              # communities and centrality per year, local only
+python -m graph.load --dry-run --prune # what would be upserted and dropped
+python -m graph.load --prune           # upsert, write the analytics, drop stale edges
+```
+
+Details: [app/README.md](app/README.md), [graph/README.md](graph/README.md), [ai_services/README.md](ai_services/README.md).

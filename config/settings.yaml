@@ -826,3 +826,29 @@ paths:
   staging_db: data/staging.duckdb
   skill_taxonomy: config/skill_taxonomy.yaml
   profiling_report: docs/profiling.md
+
+agent:
+  # Agent and its tools (app/agent.py, ai_services/search.py, ai_services/trends.py,
+  # graph/queries.py; P2 section 10). Container names follow docs/design.md section 5.
+  JOBS_CONTAINER: jobs
+  SKILL_TRENDS_CONTAINER: skill_trends
+  CATEGORY_TRENDS_CONTAINER: category_trends
+  # Full-text paths used by hybrid search; each must be in the container's full-text policy.
+  SEARCH_FULLTEXT_FIELDS: [description_text, title]
+  SEARCH_TOP_K: 10
+  SEARCH_MAX_K: 25
+  GRAPH_TOP_N: 15
+  GRAPH_MAX_N: 25            # same as MODEL_ROW_LIMIT, so the model sees every row it asked for
+  GRAPH_BRIDGE_FANOUT: 30    # bridge_skills: first-hop neighbours (by lift) and second-hop edges per neighbour
+  MAX_STEPS: 6               # tool-calling rounds before the agent must answer
+  FIRST_YEAR: 2023           # posting years the graph and trends cover
+  LAST_YEAR: 2026
+  MODEL_ROW_LIMIT: 25        # rows per tool result passed to the model (the app shows all)
+  REASONING_EFFORT: low
+  MAX_COMPLETION_TOKENS: 4000
+
+graph:
+  # Graph load and NetworkX analytics (graph/load.py, graph/analytics.py; P2 section 10).
+  LOUVAIN_SEED: 42           # fixed seed, so communities are the same on every run
+  LOUVAIN_RESOLUTION: 1.0    # >1 gives more, smaller communities; <1 fewer, larger ones
+  DROP_BATCH: 100            # ids per g.E(...).drop() / g.V(...).drop() query when pruning
