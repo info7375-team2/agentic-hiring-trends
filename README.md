@@ -138,7 +138,7 @@ python -m ai_services.seniority --limit 200 --output data/pilot/llm_seniority.pa
 python -m ai_services.seniority                   # needs_llm_seniority.parquet → llm_seniority.parquet
 ```
 
-Both read and write `data/exchange/` by default ([docs/data_contract.md](docs/data_contract.md)), skip postings already done and resume after an interruption: run the same command again. Initial load: embeddings about 2 hours for 74,468 postings (about $1.74); seniority 49 minutes for 24,703 postings (about $12.20). Rules and pilot results: [ai_services/README.md](ai_services/README.md).
+Both read and write `data/exchange/` by default ([docs/data_contract.md](docs/data_contract.md)), skip postings already done and resume after an interruption: run the same command again. Initial load: embeddings about 2 hours for 74,468 postings (about $1.74); seniority 49 minutes for 24,703 postings (about $12.20), plus a top-up of 381 postings after the S4 review (25,016 in all). Rules and pilot results: [ai_services/README.md](ai_services/README.md).
 
 ## AI services and graph pilot
 
