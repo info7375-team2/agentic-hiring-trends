@@ -10,7 +10,7 @@ Posting files cover the pipeline's population: US software-engineering postings 
 | `needs_llm_seniority.parquet` | Pipeline → AI services | `job_id` (string), `title` (string), `description_text` (string); only postings with a description whose title rules give no seniority |
 | `embeddings.parquet` | AI services → Pipeline | `job_id` (string), `embedding` (list<float32>, length `EMBED_DIM`), `embedding_source` (string: `description` / `title`) |
 | `llm_seniority.parquet` | AI services → Pipeline | `job_id` (string), `seniority` (string: Entry / Mid / Senior / Staff+ / Unknown), `min_years_experience` (float, nullable) |
-| `graph_vertices.parquet` | Pipeline → Graph | `id` (string), `label` (Company / Role / Skill / SkillCategory), `name` (string), `is_ai_skill` (bool, Skill only) |
+| `graph_vertices.parquet` | Pipeline → Graph | `id` (string; prefixed for Role / Skill / SkillCategory: `role:Backend`, `skill:mcp`, `cat:agentic_ai`, `docs/design.md` section 5), `label` (Company / Role / Skill / SkillCategory), `name` (string), `is_ai_skill` (bool, Skill only) |
 | `graph_edges.parquet` | Pipeline → Graph | `label` (HIRES_FOR / USES / REQUIRES / BELONGS_TO / CO_OCCURS_WITH), `out_id`, `in_id`, `period` (string, posting year `YYYY`; the monthly 2026 series lives in `skill_trends`, not in the graph), `seniority` (REQUIRES only), `job_count` / `count`, `lift` (CO_OCCURS_WITH only) |
 
 ## Rules

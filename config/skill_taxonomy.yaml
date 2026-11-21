@@ -1,0 +1,1043 @@
+# Skill dictionary for S4 (etl/classify.py) -> skill_dictionary, job_skill, Cosmos skills /
+# skill_categories, Gremlin Skill / SkillCategory vertices. Rules: docs/design.md section 6.
+#
+# Format
+# - categories[].id and skills[].id are lower snake_case and are used as Cosmos and Gremlin ids.
+#   Do not rename an id once it is published; add a new skill instead.
+# - is_ai is set per category; a skill's is_ai_skill is its category's is_ai.
+# - Each skill belongs to exactly one category and counts once per posting.
+# - patterns: RE2 regular expressions (DuckDB regexp_matches), so no lookahead or lookbehind.
+#   A posting has the skill when any pattern matches its title or description_text.
+#   case_sensitive: false (the default) adds (?i) to every pattern and exclude; with true, a
+#   pattern can still use (?i:...) for a case-insensitive part.
+# - exclude: spans matching these are removed from the text before this skill's patterns run,
+#   e.g. "Copilot Studio" for github_copilot or "AWS X-Ray" for ray.
+# - exclude_companies: company_ids whose postings never get this skill, because the skill's name
+#   is the employer's own product or name (OpenAI postings and openai, Anthropic and claude,
+#   Snowflake and snowflake) or another company of the same name (Gemini the crypto exchange,
+#   Cohere Health, Bedrock Robotics). Large platform companies (Google, Microsoft, Amazon) are
+#   not listed: their engineers' use of GCP, Azure or AWS is a real requirement.
+# - Matching is on whole texts, not on a requirements section: a skill named only in a company
+#   or customer description also counts (known limitation, docs/design.md section 6).
+
+categories:
+  - {id: agentic_ai, name: Agentic AI, is_ai: true}
+  - {id: llm_genai, name: LLM & GenAI, is_ai: true}
+  - {id: rag_retrieval, name: RAG & Retrieval, is_ai: true}
+  - {id: ml_mlops, name: ML & MLOps, is_ai: true}
+  - {id: ai_coding_tools, name: AI coding tools, is_ai: true}
+  - {id: languages, name: Languages, is_ai: false}
+  - {id: frameworks, name: Frameworks & APIs, is_ai: false}
+  - {id: cloud_devops, name: Cloud & DevOps, is_ai: false}
+  - {id: data, name: Data, is_ai: false}
+
+skills:
+  # ---------------------------------------------------------------- agentic_ai
+  - id: ai_agents
+    name: AI agents
+    category: agentic_ai
+    patterns: ['\b(ai|llm|autonomous|intelligent|voice|conversational)[- ]agents?\b', '\bagentic\b']
+  - id: multi_agent
+    name: Multi-agent systems
+    category: agentic_ai
+    patterns: ['\bmulti[- ]?agents?\b']
+  - id: mcp
+    name: MCP (Model Context Protocol)
+    category: agentic_ai
+    case_sensitive: true
+    patterns: ['\bMCP\b', '(?i:model context protocol)']
+    exclude: ['Microsoft:? ?MCP\b', '\bMC(SA|SE|TS|ITP|DST|SD)\b[^\n]{0,30}\bMCP\b', '\bMCP\b[^\n]{0,30}\bMC(SA|SE|TS|ITP|DST|SD)\b']
+  - id: a2a
+    name: A2A (Agent2Agent)
+    category: agentic_ai
+    patterns: ['\bagent[- ]?(to|2)[- ]?agent\b', '\bA2A\b']
+  - id: tool_calling
+    name: Tool / function calling
+    category: agentic_ai
+    patterns: ['\b(tool|function)[- ]calling\b', '\btool[- ]use\b']
+  - id: langgraph
+    name: LangGraph
+    category: agentic_ai
+    patterns: ['\blanggraph\b']
+    exclude_companies: ['ashby:langchain']
+  - id: crewai
+    name: CrewAI
+    category: agentic_ai
+    patterns: ['\bcrew ?ai\b']
+  - id: autogen
+    name: AutoGen
+    category: agentic_ai
+    patterns: ['\bautogen\b']
+  - id: agent_sdks
+    name: Agent SDKs (OpenAI, Claude, Google ADK)
+    category: agentic_ai
+    patterns: ['\bagents? sdk\b', '\bagent development kit\b', '\bgoogle adk\b', '\bstrands( agents)? sdk\b']
+  - id: semantic_kernel
+    name: Semantic Kernel
+    category: agentic_ai
+    patterns: ['\bsemantic kernel\b']
+  - id: computer_use
+    name: Computer use / browser agents
+    category: agentic_ai
+    patterns: ['\bcomputer[- ]use\b', '\bbrowser[- ](use|agents?)\b']
+
+  # ---------------------------------------------------------------- llm_genai
+  - id: llm
+    name: LLMs
+    category: llm_genai
+    patterns: ['\bllms?\b', '\blarge language models?\b']
+  - id: generative_ai
+    name: Generative AI
+    category: llm_genai
+    patterns: ['\bgenerative ai\b', '\bgen ?ai\b']
+  - id: prompt_engineering
+    name: Prompt engineering
+    category: llm_genai
+    patterns: ['\bprompt (engineering|design|tuning|optimization)\b', '\bprompting\b']
+  - id: context_engineering
+    name: Context engineering
+    category: llm_genai
+    patterns: ['\bcontext engineering\b']
+  - id: fine_tuning
+    name: Fine-tuning (LoRA, RLHF)
+    category: llm_genai
+    case_sensitive: true
+    # "LoRA" only in its own casing ("LoRa" is the radio protocol); "DPO" only near another
+    # training word, because it is also the Data Protection Officer in privacy notices.
+    # "fine-tune" is also an everyday verb: not when its object is performance, queries,
+    # Kubernetes, alerting, processes, "your existing skills", ... (S4 review, 2026-11-20).
+    patterns:
+      - '(?i:\bfine[- ]?tun(e|ed|ing)\b)'
+      - '\bQ?LoRA\b'
+      - '(?i:\brlhf\b)'
+      - '(?i:\b(rlhf|sft|ppo|grpo|preference|post[- ]training|fine[- ]?tun\w*)\b[^\n]{0,60}\bdpo\b)'
+      - '(?i:\bdpo\b[^\n]{0,60}\b(rlhf|sft|ppo|grpo|preference|post[- ]training|fine[- ]?tun\w*)\b)'
+    exclude:
+      - '(?i:\bfine[- ]?tun(e|ed|es|ing)\s+((and|,)\s+\w+\s+)?((our|the|your|their|its|any|existing|both|of|on|for|them|sophisticated|at least one:?)\s+)*(performance|configurations?|queries|databases?|kubernetes|linux|systems?|infrastructure|processes|alerting|alarms?|monitoring|workflows|requirements|solutions|controls|skills|resources?|servers?|services?|logging|indexing|applications?|implementations?|software|automation|distributed|execution|gameplay|restaurant|low-level|high-volume|container|narration|rest|customer[- ]driven|detail|hardware|compute|ha ?proxy|webapps|amplifier|oracle)\b)'
+      - '(?i:\b(performance|rule|policy|careful) fine[- ]?tun\w*)'
+      - '(?i:\balways fine[- ]?tune:)'
+  - id: llm_evaluation
+    name: LLM / model evaluation
+    category: llm_genai
+    patterns: ['\b(llm|model|ai) eval(uation)?s?\b', '\bevals\b']
+  - id: structured_outputs
+    name: Structured outputs
+    category: llm_genai
+    patterns: ['\bstructured outputs?\b']
+  - id: openai
+    name: OpenAI / GPT
+    category: llm_genai
+    patterns: ['\bopenai\b', '\bgpt-?[345]', '\bchatgpt\b']
+    # Every Anthropic posting names "GPT-3" as earlier work of its team, not as a tool.
+    exclude: ['\bazure openai\b', '\bopenai codex\b', '\bopenai agents? sdk\b', '\bprior to anthropic, including: gpt-3\b']
+    exclude_companies: ['ashby:openai', 'ashby:openai-deployment-company']
+  - id: claude
+    name: Claude
+    category: llm_genai
+    patterns: ['\bclaude\b']
+    exclude: ['\bclaude[- ]?code\b', '\bclaude agents? sdk\b']
+    exclude_companies: ['greenhouse:anthropic']
+  - id: gemini
+    name: Gemini
+    category: llm_genai
+    case_sensitive: true
+    patterns: ['\bGemini\b']
+    exclude_companies: ['greenhouse:gemini']
+  - id: llama
+    name: Llama
+    category: llm_genai
+    case_sensitive: true
+    patterns: ['\bLlama\b', '\bLLaMA\b', '\bLlama ?[234]']
+  - id: mistral
+    name: Mistral
+    category: llm_genai
+    case_sensitive: true
+    patterns: ['\bMistral\b']
+    exclude_companies: ['ashby:mistral.ai', 'lever:mistral']
+  - id: cohere
+    name: Cohere
+    category: llm_genai
+    case_sensitive: true
+    patterns: ['\bCohere\b']
+    exclude_companies: ['ashby:cohere', 'greenhouse:coherehealth']
+  - id: hugging_face
+    name: Hugging Face
+    category: llm_genai
+    patterns: ['\bhugging ?face\b']
+  - id: langchain
+    name: LangChain
+    category: llm_genai
+    patterns: ['\blangchain\b']
+    exclude_companies: ['ashby:langchain']
+  - id: llm_inference
+    name: LLM inference & serving (vLLM, SGLang, TensorRT-LLM, Triton)
+    category: llm_genai
+    patterns: ['\bvllm\b', '\bsglang\b', '\btensorrt(-llm)?\b', '\btriton\b', '\bllm inference\b', '\binference (optimization|serving|engines?)\b']
+  - id: bedrock
+    name: Amazon Bedrock
+    category: llm_genai
+    case_sensitive: true
+    patterns: ['\bBedrock\b']
+    exclude_companies: ['ashby:bedrock', 'ashby:bedrock-robotics', 'rippling:bedrock-data']
+  - id: azure_openai
+    name: Azure OpenAI
+    category: llm_genai
+    patterns: ['\bazure openai\b']
+  - id: llm_observability
+    name: LLM observability (LangSmith, Langfuse, Arize, Braintrust)
+    category: llm_genai
+    # Braintrust only capitalized: "a braintrust of industry leaders" is the ordinary word.
+    patterns: ['\blangsmith\b', '\blangfuse\b', '\barize\b', '(?-i:\bBraintrust\b)']
+    exclude_companies: ['ashby:braintrust', 'ashby:langchain', 'ashby:langfuse']
+  - id: dspy
+    name: DSPy
+    category: llm_genai
+    patterns: ['\bdspy\b']
+  - id: litellm
+    name: LiteLLM
+    category: llm_genai
+    patterns: ['\blitellm\b']
+    exclude_companies: ['ashby:litellm']
+  - id: voice_ai
+    name: Voice AI (speech-to-text, text-to-speech)
+    category: llm_genai
+    patterns: ['\bvoice ai\b', '\bspeech[- ]to[- ]text\b', '\btext[- ]to[- ]speech\b']
+
+  # ---------------------------------------------------------------- rag_retrieval
+  - id: rag
+    name: RAG (retrieval-augmented generation)
+    category: rag_retrieval
+    case_sensitive: true
+    patterns: ['\bRAG\b', '(?i:\bretrieval[- ]augmented)']
+  - id: vector_database
+    name: Vector databases / vector search
+    category: rag_retrieval
+    patterns: ['\bvector (databases?|dbs?|stores?|search|indexes?)\b']
+  - id: embeddings
+    name: Embeddings
+    category: rag_retrieval
+    # Noun forms only: "embedding security into the workflow" is the verb.
+    patterns: ['\bembeddings\b', '\bembedding (models?|vectors?|spaces?|generation|pipelines?|search|apis?|services?)\b', '\b(vector|text|semantic|word|sentence|dense|multimodal) embeddings?\b']
+  - id: semantic_search
+    name: Semantic search
+    category: rag_retrieval
+    patterns: ['\bsemantic search\b']
+  - id: pinecone
+    name: Pinecone
+    category: rag_retrieval
+    patterns: ['\bpinecone\b']
+    exclude_companies: ['ashby:pinecone']
+  - id: pgvector
+    name: pgvector
+    category: rag_retrieval
+    patterns: ['\bpgvector\b']
+  - id: weaviate
+    name: Weaviate
+    category: rag_retrieval
+    patterns: ['\bweaviate\b']
+  - id: milvus
+    name: Milvus
+    category: rag_retrieval
+    patterns: ['\bmilvus\b']
+  - id: qdrant
+    name: Qdrant
+    category: rag_retrieval
+    patterns: ['\bqdrant\b']
+    exclude_companies: ['ashby:qdrant.tech']
+  - id: chroma
+    name: Chroma
+    category: rag_retrieval
+    patterns: ['\bchroma ?db\b']
+  - id: faiss
+    name: FAISS
+    category: rag_retrieval
+    patterns: ['\bfaiss\b']
+  - id: llamaindex
+    name: LlamaIndex
+    category: rag_retrieval
+    patterns: ['\bllama ?index\b']
+    exclude_companies: ['ashby:llamaindex']
+
+  # ---------------------------------------------------------------- ml_mlops
+  - id: machine_learning
+    name: Machine learning
+    category: ml_mlops
+    patterns: ['\bmachine learning\b']
+  - id: deep_learning
+    name: Deep learning / neural networks
+    category: ml_mlops
+    patterns: ['\bdeep learning\b', '\bneural networks?\b']
+  - id: computer_vision
+    name: Computer vision
+    category: ml_mlops
+    patterns: ['\bcomputer vision\b']
+  - id: nlp
+    name: NLP
+    category: ml_mlops
+    patterns: ['\bnlp\b', '\bnatural language processing\b']
+  - id: pytorch
+    name: PyTorch
+    category: ml_mlops
+    patterns: ['\bpytorch\b']
+  - id: tensorflow
+    name: TensorFlow
+    category: ml_mlops
+    patterns: ['\btensorflow\b', '\bkeras\b']
+  - id: jax
+    name: JAX
+    category: ml_mlops
+    case_sensitive: true
+    patterns: ['\bJAX\b']
+  - id: scikit_learn
+    name: scikit-learn
+    category: ml_mlops
+    patterns: ['\bscikit[- ]learn\b', '\bsklearn\b']
+  - id: xgboost
+    name: XGBoost / LightGBM
+    category: ml_mlops
+    patterns: ['\bxgboost\b', '\blightgbm\b']
+  - id: mlops
+    name: MLOps / LLMOps
+    category: ml_mlops
+    patterns: ['\bmlops\b', '\bllmops\b']
+  - id: mlflow
+    name: MLflow
+    category: ml_mlops
+    patterns: ['\bmlflow\b']
+  - id: kubeflow
+    name: Kubeflow
+    category: ml_mlops
+    patterns: ['\bkubeflow\b']
+  - id: sagemaker
+    name: SageMaker
+    category: ml_mlops
+    patterns: ['\bsagemaker\b']
+  - id: vertex_ai
+    name: Vertex AI
+    category: ml_mlops
+    patterns: ['\bvertex ai\b']
+  - id: cuda
+    name: CUDA
+    category: ml_mlops
+    case_sensitive: true
+    patterns: ['\bCUDA\b']
+  - id: ray
+    name: Ray
+    category: ml_mlops
+    case_sensitive: true
+    patterns: ['\bRay\b']
+    exclude: ['X-Ray', '\bRay Dalio\b', '\bRay [A-Z][a-z]+ \(']
+  - id: onnx
+    name: ONNX
+    category: ml_mlops
+    patterns: ['\bonnx\b']
+  - id: recommender_systems
+    name: Recommender systems
+    category: ml_mlops
+    patterns: ['\brecommend(er|ation) (systems?|engines?)\b']
+  - id: reinforcement_learning
+    name: Reinforcement learning
+    category: ml_mlops
+    patterns: ['\breinforcement learning\b']
+
+  # ---------------------------------------------------------------- ai_coding_tools
+  - id: github_copilot
+    name: GitHub Copilot
+    category: ai_coding_tools
+    case_sensitive: true
+    patterns: ['(?i:\bgithub copilot\b)', '\bCopilot\b']
+    exclude: ['(?i:copilot studio|microsoft 365 copilot|m365 copilot|security copilot|microsoft copilot|dynamics 365 copilot|copilot for (microsoft|sales|service))', '\bAI Copilot\b']
+    exclude_companies: ['ashby:copilot-money']
+  - id: cursor
+    name: Cursor
+    category: ai_coding_tools
+    case_sensitive: true
+    patterns: ['\bCursor\b']
+    exclude_companies: ['ashby:cursor']
+  - id: claude_code
+    name: Claude Code
+    category: ai_coding_tools
+    patterns: ['\bclaude[- ]?code\b']
+    exclude_companies: ['greenhouse:anthropic']
+  - id: codex
+    name: OpenAI Codex
+    category: ai_coding_tools
+    patterns: ['\bcodex\b']
+    exclude_companies: ['ashby:openai']
+  - id: windsurf
+    name: Windsurf
+    category: ai_coding_tools
+    patterns: ['\bwindsurf\b']
+  - id: ai_coding_assistants
+    name: AI coding assistants / coding agents
+    category: ai_coding_tools
+    patterns: ['\bai[- ](assisted|powered)? ?(coding|code|development|developer) (tools?|assistants?)\b', '\bai coding\b', '\bcoding (agents?|assistants?)\b', '\bvibe[- ]coding\b']
+
+  # ---------------------------------------------------------------- languages
+  - id: python
+    name: Python
+    category: languages
+    patterns: ['\bpython\b']
+  - id: java
+    name: Java
+    category: languages
+    case_sensitive: true
+    patterns: ['\bJava\b', '\bJAVA\b', '\bJ2EE\b']
+    exclude: ['Java ?Script', 'JAVA ?SCRIPT']
+  - id: javascript
+    name: JavaScript
+    category: languages
+    patterns: ['\bjava ?script\b', '\bes6\b', '\becmascript\b']
+  - id: typescript
+    name: TypeScript
+    category: languages
+    patterns: ['\btypescript\b']
+  - id: go
+    name: Go
+    category: languages
+    case_sensitive: true
+    # design.md: "Go" only as Golang, in a language / tech list, or as the language ("in Go", "Go services").
+    patterns:
+      - '\b[Gg]olang\b'
+      - '(?:Python|Java|JavaScript|TypeScript|Rust|C\+\+|C#|C|Scala|Kotlin|Ruby|Node(?:\.js)?|NodeJS|Swift|PHP|Elixir|Bash|\.NET|Haskell|Erlang|Clojure|Perl|Lua|Dart|Shell|SQL|Kubernetes|Docker|Postgres(?:QL)?|gRPC|Terraform|AWS|React|GraphQL|Kafka|Redis)(?:\s*,\s*(?:and |or |and/or )?|\s*/\s*|\s+(?:and|or|and/or|&)\s+)Go(?: \([Gg]olang\))?(?:[^\w-]|$)'
+      - '\bGo(?: \([Gg]olang\))?(?:\s*,\s*(?:and |or |and/or )?|\s*/\s*|\s+(?:and|or|and/or|&)\s+)(?:Python|Java|JavaScript|TypeScript|Rust|C\+\+|C#|C|Scala|Kotlin|Ruby|Node(?:\.js)?|NodeJS|Swift|PHP|Elixir|Bash|\.NET|Haskell|Erlang|Clojure|Perl|Lua|Dart|Shell|SQL|Kubernetes|Docker|Postgres(?:QL)?|gRPC|Terraform|AWS|React|GraphQL|Kafka|Redis)\b'
+      - '\bGo (?:programming|language|developers?|development|engineers?|services|microservices|backend|code(?:base)?|modules|concurrency)\b'
+      - '\bGo \(1\.'
+      - '\b(?:in|with|using|of) Go(?:[\s,.;)]|$)'
+  - id: cpp
+    name: C++
+    category: languages
+    patterns: ['c\+\+', '\bcpp\b']
+  - id: csharp
+    name: C#
+    category: languages
+    patterns: ['\bc#', '\bc sharp\b']
+  - id: c
+    name: C
+    category: languages
+    case_sensitive: true
+    # Each pattern ends "C" with a character that is not +, # or a letter, so C++ and C# never count.
+    patterns: ['\bC(?:/C\+\+| and C\+\+| or C\+\+|, C\+\+)', '(?i:languages? (?:such as|like|including) )C(?:[^+#\w]|$)', '\bC programming\b', '\b[Ee]mbedded C(?:[^+#\w]|$)']
+  - id: rust
+    name: Rust
+    category: languages
+    patterns: ['\brust\b']
+  - id: kotlin
+    name: Kotlin
+    category: languages
+    patterns: ['\bkotlin\b']
+  - id: swift
+    name: Swift
+    category: languages
+    case_sensitive: true
+    patterns: ['\bSwift(?:UI)?\b']
+    exclude: ['\bThe Swift Group\b', '\bSwift Group\b']
+    exclude_companies: ['workday:swift/wd3/join-swift']
+  - id: objective_c
+    name: Objective-C
+    category: languages
+    patterns: ['\bobjective[- ]c\b']
+  - id: scala
+    name: Scala
+    category: languages
+    patterns: ['\bscala\b']
+  - id: ruby
+    name: Ruby
+    category: languages
+    patterns: ['\bruby\b']
+    exclude_companies: ['ashby:ruby-labs']
+  - id: php
+    name: PHP
+    category: languages
+    patterns: ['\bphp\b']
+  - id: r
+    name: R
+    category: languages
+    case_sensitive: true
+    # "R" must not be followed by "&" or a letter, so "SQL and R&D" does not count.
+    patterns: ['(?:Python|SQL|Scala|SAS|MATLAB),? (?:or |and )?R(?:[^&\w]|$)', '\bR(?:,| or| and) (?:Python|SQL|SAS)\b', '\bR (?:programming|language)\b']
+  - id: sql
+    name: SQL
+    category: languages
+    case_sensitive: true
+    patterns: ['\bSQL\b']
+  - id: bash
+    name: Bash / shell scripting
+    category: languages
+    patterns: ['\bbash\b', '\bshell script']
+  - id: html_css
+    name: HTML / CSS
+    category: languages
+    case_sensitive: true
+    patterns: ['\bHTML5?\b', '\bCSS3?\b']
+  - id: dart
+    name: Dart
+    category: languages
+    case_sensitive: true
+    patterns: ['\bDart\b']
+  - id: elixir
+    name: Elixir
+    category: languages
+    patterns: ['\belixir\b']
+  - id: haskell
+    name: Haskell
+    category: languages
+    patterns: ['\bhaskell\b']
+  - id: perl
+    name: Perl
+    category: languages
+    patterns: ['\bperl\b']
+  - id: matlab
+    name: MATLAB
+    category: languages
+    patterns: ['\bmatlab\b']
+  - id: solidity
+    name: Solidity
+    category: languages
+    patterns: ['\bsolidity\b']
+  - id: verilog
+    name: Verilog / VHDL
+    category: languages
+    patterns: ['\bverilog\b', '\bsystemverilog\b', '\bvhdl\b']
+
+  # ---------------------------------------------------------------- frameworks
+  - id: react
+    name: React
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bReact(?:\.?js)?\b', '\b[Rr]eact[Jj][Ss]\b']
+    exclude: ['(?i:react native)']
+  - id: react_native
+    name: React Native
+    category: frameworks
+    patterns: ['\breact native\b']
+  - id: angular
+    name: Angular
+    category: frameworks
+    patterns: ['\bangular(js)?\b']
+  - id: vue
+    name: Vue
+    category: frameworks
+    patterns: ['\bvue(\.?js)?\b']
+  - id: nextjs
+    name: Next.js
+    category: frameworks
+    patterns: ['\bnext\.?js\b']
+  - id: nodejs
+    name: Node.js
+    category: frameworks
+    case_sensitive: true
+    patterns:
+      - '(?i:\bnode\.?js\b)'
+      - '(?:TypeScript|JavaScript|Python|Java|Go|React)(?:\s*,\s*|\s*/\s*| and | or )Node\b'
+      - '\bNode(?:\s*,\s*|\s*/\s*| and | or )(?:TypeScript|JavaScript|Python|Java|Go|React|Express)\b'
+  - id: express
+    name: Express
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bExpress(?:\.js|js|JS)\b', '\bNode(?:\.js)?(?:/| and | with |, )Express\b']
+  - id: spring
+    name: Spring / Spring Boot
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bSpring(?: ?Boot| Framework| MVC| Cloud| Security| Data| Batch| WebFlux)\b', '\bJava ?(?:/|and|,|\() ?Spring\b', '\bSpring(?:\s*,\s*|\s*/\s*| and )(?:Hibernate|Java)\b']
+  - id: django
+    name: Django
+    category: frameworks
+    patterns: ['\bdjango\b']
+  - id: fastapi
+    name: FastAPI
+    category: frameworks
+    patterns: ['\bfastapi\b']
+  - id: flask
+    name: Flask
+    category: frameworks
+    patterns: ['\bflask\b']
+  - id: dotnet
+    name: .NET
+    category: frameworks
+    case_sensitive: true
+    patterns: ['(?:^|[\s(/,])\.NET\b', '\bASP\.NET\b', '\b[Dd]ot[Nn]et\b']
+  - id: rails
+    name: Ruby on Rails
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bRails\b', '\bRoR\b']
+  - id: laravel
+    name: Laravel
+    category: frameworks
+    patterns: ['\blaravel\b']
+  - id: svelte
+    name: Svelte
+    category: frameworks
+    patterns: ['\bsvelte(kit)?\b']
+  - id: redux
+    name: Redux
+    category: frameworks
+    patterns: ['\bredux\b']
+  - id: tailwind
+    name: Tailwind CSS
+    category: frameworks
+    patterns: ['\btailwind\b']
+    exclude_companies: ['ashby:tailwind']
+  - id: hibernate
+    name: Hibernate
+    category: frameworks
+    patterns: ['\bhibernate\b']
+  - id: ios
+    name: iOS
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\biOS\b']
+  - id: android
+    name: Android
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bAndroid\b']
+  - id: jetpack_compose
+    name: Jetpack Compose
+    category: frameworks
+    patterns: ['\bjetpack compose\b']
+  - id: flutter
+    name: Flutter
+    category: frameworks
+    patterns: ['\bflutter\b']
+  - id: graphql
+    name: GraphQL
+    category: frameworks
+    patterns: ['\bgraphql\b']
+  - id: rest_api
+    name: REST APIs
+    category: frameworks
+    patterns: ['\brest(ful)?( apis?| services| web services| endpoints)\b']
+  - id: grpc
+    name: gRPC / Protobuf
+    category: frameworks
+    patterns: ['\bgrpc\b', '\bprotobuf\b', '\bprotocol buffers\b']
+  - id: microservices
+    name: Microservices
+    category: frameworks
+    patterns: ['\bmicro-?services\b']
+  - id: websockets
+    name: WebSockets
+    category: frameworks
+    patterns: ['\bweb ?sockets?\b']
+  - id: webrtc
+    name: WebRTC
+    category: frameworks
+    patterns: ['\bwebrtc\b']
+  - id: webassembly
+    name: WebAssembly
+    category: frameworks
+    patterns: ['\bwebassembly\b', '\bwasm\b']
+  - id: oauth
+    name: OAuth / OIDC / SAML
+    category: frameworks
+    patterns: ['\boauth\b', '\boauth ?2(\.0)?\b', '\boidc\b', '\bopenid connect\b', '\bsaml\b']
+  - id: jest
+    name: Jest
+    category: frameworks
+    patterns: ['\bjest\b']
+  - id: cypress
+    name: Cypress
+    category: frameworks
+    patterns: ['\bcypress\b']
+    exclude: ['\bcypress, (ca|tx|california|texas)\b']
+  - id: playwright
+    name: Playwright
+    category: frameworks
+    patterns: ['\bplaywright\b']
+  - id: selenium
+    name: Selenium
+    category: frameworks
+    patterns: ['\bselenium\b']
+  - id: junit
+    name: JUnit
+    category: frameworks
+    patterns: ['\bjunit\b']
+  - id: pytest
+    name: pytest
+    category: frameworks
+    patterns: ['\bpytest\b']
+  - id: qt
+    name: Qt
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bQt\b', '\bQML\b']
+  - id: ros
+    name: ROS
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bROS ?2?\b']
+  - id: unity
+    name: Unity
+    category: frameworks
+    case_sensitive: true
+    patterns: ['\bUnity(?:3D)?\b']
+    exclude: ['\bUnity Catalog\b']
+    exclude_companies: ['greenhouse:unity3d']
+  - id: unreal
+    name: Unreal Engine
+    category: frameworks
+    patterns: ['\bunreal\b']
+
+  # ---------------------------------------------------------------- cloud_devops
+  - id: aws
+    name: AWS
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['\bAWS\b', 'Amazon Web Services']
+  - id: azure
+    name: Azure
+    category: cloud_devops
+    patterns: ['\bazure\b']
+  - id: gcp
+    name: Google Cloud (GCP)
+    category: cloud_devops
+    patterns: ['\bgcp\b', '\bgoogle cloud\b']
+  - id: docker
+    name: Docker
+    category: cloud_devops
+    patterns: ['\bdocker\b']
+    exclude_companies: ['ashby:docker']
+  - id: kubernetes
+    name: Kubernetes
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['(?i:\bkubernetes\b)', '\b[Kk]8s\b', '\bEKS\b', '\bGKE\b', '\bAKS\b']
+  - id: openshift
+    name: OpenShift
+    category: cloud_devops
+    patterns: ['\bopenshift\b']
+  - id: helm
+    name: Helm
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['\bHelm\b', '\b[Hh]elm charts?\b']
+    exclude_companies: ['ashby:helm-ai', 'gem:helm-health']
+  - id: terraform
+    name: Terraform
+    category: cloud_devops
+    patterns: ['\bterraform\b', '\bopentofu\b']
+  - id: pulumi
+    name: Pulumi
+    category: cloud_devops
+    patterns: ['\bpulumi\b']
+  - id: cloudformation
+    name: CloudFormation
+    category: cloud_devops
+    patterns: ['\bcloudformation\b']
+  - id: aws_cdk
+    name: AWS CDK
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['\bCDK\b']
+    exclude: ['\bCDK Global\b']
+  - id: iac
+    name: Infrastructure as code
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['(?i:infrastructure[- ]as[- ]code)', '\bIaC\b']
+  - id: ansible
+    name: Ansible
+    category: cloud_devops
+    patterns: ['\bansible\b']
+  - id: chef
+    name: Chef
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['\bChef\b']
+    exclude_companies: ['gem:chef-robotics']
+  - id: puppet
+    name: Puppet
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['\bPuppet\b']
+  - id: cicd
+    name: CI/CD
+    category: cloud_devops
+    patterns: ['\bci ?/ ?cd\b', '\bcontinuous integration\b', '\bcontinuous (delivery|deployment)\b']
+  - id: github_actions
+    name: GitHub Actions
+    category: cloud_devops
+    patterns: ['\bgithub actions\b']
+  - id: jenkins
+    name: Jenkins
+    category: cloud_devops
+    patterns: ['\bjenkins\b']
+  - id: argocd
+    name: Argo CD / GitOps
+    category: cloud_devops
+    patterns: ['\bargo ?cd\b', '\bgitops\b']
+  - id: git
+    name: Git
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['\b[Gg]it\b', '\bGitHub\b', '\bGitLab\b']
+    exclude: ['(?i:github actions|github copilot)']
+  - id: linux
+    name: Linux / Unix
+    category: cloud_devops
+    patterns: ['\blinux\b', '\bunix\b']
+  - id: serverless
+    name: Serverless / AWS Lambda
+    category: cloud_devops
+    patterns: ['\bserverless\b', '\baws lambda\b', '\blambda functions?\b']
+  - id: observability
+    name: Observability
+    category: cloud_devops
+    patterns: ['\bobservability\b']
+  - id: prometheus
+    name: Prometheus
+    category: cloud_devops
+    patterns: ['\bprometheus\b']
+    exclude_companies: ['ashby:prometheus']
+  - id: grafana
+    name: Grafana
+    category: cloud_devops
+    patterns: ['\bgrafana\b']
+    exclude_companies: ['greenhouse:grafanalabs']
+  - id: datadog
+    name: Datadog
+    category: cloud_devops
+    patterns: ['\bdatadog\b']
+    exclude_companies: ['greenhouse:datadog']
+  - id: new_relic
+    name: New Relic
+    category: cloud_devops
+    patterns: ['\bnew relic\b']
+  - id: splunk
+    name: Splunk
+    category: cloud_devops
+    patterns: ['\bsplunk\b']
+  - id: opentelemetry
+    name: OpenTelemetry
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['(?i:\bopentelemetry\b)', '\bOTel\b', '\bOTEL\b']
+  - id: nginx
+    name: NGINX
+    category: cloud_devops
+    patterns: ['\bnginx\b']
+  - id: service_mesh
+    name: Service mesh (Istio, Envoy)
+    category: cloud_devops
+    patterns: ['\bistio\b', '\bservice mesh\b', '\benvoy\b']
+    exclude_companies: ['ashby:envoy']
+  - id: cloudflare
+    name: Cloudflare
+    category: cloud_devops
+    patterns: ['\bcloudflare\b']
+    exclude_companies: ['greenhouse:cloudflare']
+  - id: temporal
+    name: Temporal
+    category: cloud_devops
+    case_sensitive: true
+    patterns: ['\bTemporal\b']
+    exclude: ['\bTemporal (data|reasoning|patterns?|logic|analysis|graphs?|models?)\b']
+    exclude_companies: ['ashby:temporal', 'greenhouse:temporaltechnologies']
+
+  # ---------------------------------------------------------------- data
+  - id: postgresql
+    name: PostgreSQL
+    category: data
+    patterns: ['\bpostgres(ql)?\b']
+  - id: mysql
+    name: MySQL / MariaDB
+    category: data
+    patterns: ['\bmysql\b', '\bmariadb\b']
+  - id: sql_server
+    name: SQL Server
+    category: data
+    patterns: ['\bsql server\b', '\bmssql\b', '\bt-sql\b']
+  - id: oracle_db
+    name: Oracle Database
+    category: data
+    case_sensitive: true
+    patterns: ['\bOracle\b', '\bPL/SQL\b']
+  - id: mongodb
+    name: MongoDB
+    category: data
+    patterns: ['\bmongo(db)?\b']
+    exclude_companies: ['greenhouse:mongodb']
+  - id: redis
+    name: Redis
+    category: data
+    patterns: ['\bredis\b']
+    exclude_companies: ['ashby:redis']
+  - id: memcached
+    name: Memcached
+    category: data
+    patterns: ['\bmemcached?\b']
+  - id: cassandra
+    name: Cassandra / ScyllaDB
+    category: data
+    patterns: ['\bcassandra\b', '\bscylla(db)?\b']
+  - id: dynamodb
+    name: DynamoDB
+    category: data
+    patterns: ['\bdynamo ?db\b']
+  - id: nosql
+    name: NoSQL
+    category: data
+    patterns: ['\bnosql\b']
+  - id: elasticsearch
+    name: Elasticsearch / OpenSearch
+    category: data
+    patterns: ['\belastic ?search\b', '\bopensearch\b']
+  - id: neo4j
+    name: Neo4j
+    category: data
+    patterns: ['\bneo4j\b']
+  - id: graph_databases
+    name: Graph databases
+    category: data
+    patterns: ['\bgraph databases?\b']
+  - id: firebase
+    name: Firebase
+    category: data
+    patterns: ['\bfirebase\b']
+  - id: supabase
+    name: Supabase
+    category: data
+    patterns: ['\bsupabase\b']
+    exclude_companies: ['ashby:supabase']
+  - id: clickhouse
+    name: ClickHouse
+    category: data
+    patterns: ['\bclickhouse\b']
+    exclude_companies: ['ashby:clickhouse', 'greenhouse:clickhouse']
+  - id: duckdb
+    name: DuckDB
+    category: data
+    patterns: ['\bduckdb\b']
+  - id: spark
+    name: Apache Spark
+    category: data
+    case_sensitive: true
+    patterns: ['\bSpark\b', '\b[Pp]y[Ss]park\b']
+  - id: kafka
+    name: Kafka
+    category: data
+    patterns: ['\bkafka\b']
+  - id: flink
+    name: Flink
+    category: data
+    patterns: ['\bflink\b']
+  - id: rabbitmq
+    name: RabbitMQ
+    category: data
+    patterns: ['\brabbitmq\b']
+  - id: sqs
+    name: Amazon SQS
+    category: data
+    case_sensitive: true
+    patterns: ['\bSQS\b']
+  - id: pubsub
+    name: Pub/Sub
+    category: data
+    patterns: ['\bpub/?sub\b']
+  - id: kinesis
+    name: Kinesis
+    category: data
+    patterns: ['\bkinesis\b']
+  - id: snowflake
+    name: Snowflake
+    category: data
+    case_sensitive: true
+    patterns: ['\bSnowflake\b']
+    exclude: ['\bSnowflake Ventures\b']   # an investor named in company introductions
+    exclude_companies: ['ashby:snowflake']
+  - id: databricks
+    name: Databricks
+    category: data
+    patterns: ['\bdatabricks\b']
+    exclude_companies: ['greenhouse:databricks']
+  - id: bigquery
+    name: BigQuery
+    category: data
+    patterns: ['\bbigquery\b']
+  - id: redshift
+    name: Redshift
+    category: data
+    patterns: ['\bredshift\b']
+  - id: hadoop
+    name: Hadoop / HDFS
+    category: data
+    patterns: ['\bhadoop\b', '\bhdfs\b']
+  - id: hive
+    name: Hive
+    category: data
+    case_sensitive: true
+    # Only with Hadoop-ecosystem context: "Hive" alone is often a company or team name.
+    patterns:
+      - '\bApache Hive\b'
+      - '\bHive ?QL\b'
+      - '\bHive Metastore\b'
+      - '(?:Spark|Hadoop|Presto|Trino|HDFS|Pig|Impala|EMR)(?:\s*,\s*(?:and |or )?|\s*/\s*| and | or )Hive\b'
+      - '\bHive(?:\s*,\s*(?:and |or )?|\s*/\s*| and | or )(?:Spark|Hadoop|Presto|Trino|HDFS|Pig|Impala|EMR)\b'
+  - id: iceberg
+    name: Apache Iceberg
+    category: data
+    case_sensitive: true
+    patterns: ['\bApache Iceberg\b', '\bIceberg (?:tables?|format)\b', '\bIceberg(?:\s*,\s*|\s*/\s*| and | or )', '(?:,\s*|/| and | or )Iceberg\b']
+  - id: delta_lake
+    name: Delta Lake
+    category: data
+    patterns: ['\bdelta lake\b']
+  - id: airflow
+    name: Airflow
+    category: data
+    patterns: ['\bairflow\b']
+  - id: dbt
+    name: dbt
+    category: data
+    case_sensitive: true
+    patterns: ['\bdbt\b']
+  - id: fivetran
+    name: Fivetran
+    category: data
+    patterns: ['\bfivetran\b']
+    exclude_companies: ['greenhouse:fivetran']
+  - id: etl
+    name: ETL / ELT
+    category: data
+    case_sensitive: true
+    patterns: ['\bETL\b', '\bELT\b']
+  - id: data_pipelines
+    name: Data pipelines
+    category: data
+    patterns: ['\bdata pipelines?\b']
+  - id: data_warehouse
+    name: Data warehouses / lakes
+    category: data
+    patterns: ['\bdata (warehous(e|es|ing)|lake(house)?s?)\b']
+  - id: s3
+    name: Amazon S3
+    category: data
+    case_sensitive: true
+    patterns: ['\bS3\b']
+  - id: tableau
+    name: Tableau
+    category: data
+    patterns: ['\btableau\b']
+  - id: power_bi
+    name: Power BI
+    category: data
+    patterns: ['\bpower ?bi\b']
+  - id: looker
+    name: Looker
+    category: data
+    patterns: ['\blooker\b']
+  - id: pandas
+    name: pandas
+    category: data
+    patterns: ['\bpandas\b']
+  - id: numpy
+    name: NumPy
+    category: data
+    patterns: ['\bnumpy\b']
+  - id: jupyter
+    name: Jupyter
+    category: data
+    patterns: ['\bjupyter\b']

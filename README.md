@@ -33,8 +33,9 @@ Run the modules from the project root with the virtual environment active. Each 
 | 1 | S1 extract and filter | `python -m etl.extract` | Hugging Face dataset (no descriptions) | `snapshot_job`, `extract_stats` in `data/staging.duckdb` |
 | 2 | S2 merge snapshots | `python -m etl.merge` | `snapshot_job`, `extract_stats`; descriptions from Hugging Face | `stg_job`, `stg_job_description` in `data/staging.duckdb` |
 | 3 | S3 clean | `python -m etl.clean` | `stg_job`, `stg_job_description` | `clean_job_text`, `clean_job`, `clean_excluded` in `data/staging.duckdb`; `data/exchange/cleaned_postings.parquet` |
+| 4 | S4 classify | `python -m etl.classify` | `clean_job`, `config/skill_taxonomy.yaml` | `classify_job`, `skill_category`, `skill_dictionary`, `job_skill` in `data/staging.duckdb`; `data/exchange/needs_llm_seniority.parquet` |
 
-Later stages (S4 classify onward) are added here as they are built. Every step is safe to re-run.
+Later stages (S5 onward) are added here as they are built. Every step is safe to re-run.
 
 ## Run snapshot profiling
 
@@ -92,11 +93,29 @@ Requires S2 first. Turns each `description_html` into plain text (`clean_job_tex
 ### Manual review samples
 
 ```bash
-python -m etl.review            # sample A (kept postings) and sample B (possibly missed), as CSV
-python -m etl.review --only a   # sample A only (local, seconds)
+python -m etl.review s3            # S3: sample A (kept postings) and sample B (possibly missed), as CSV
+python -m etl.review s3 --only a   # sample A only (local, seconds)
 ```
 
-Writes `data/clean/review/sample_a_kept.csv` (200 postings from `clean_job`, per source) and `sample_b_missed.csv` (100 US postings of one snapshot whose title looks like engineering but that the SWE filter did not keep). Fill the blank columns with Y / N to measure filter precision, text quality and missed postings. Sizes, seed and date: `clean.review` in `config/settings.yaml`. Running it again overwrites both files, so keep marked copies under another name.
+Writes `data/clean/review/sample_a_kept.csv` (200 postings from `clean_job`, per source) and `sample_b_missed.csv` (100 US postings of one snapshot whose title looks like engineering but that the SWE filter did not keep). Fill the blank columns with Y / N to measure filter precision, text quality and missed postings. Sizes, seed and date: `clean.review` in `config/settings.yaml`. Running it again overwrites both files, so keep marked copies under another name. The S4 samples (below) have other names and a separate folder.
+
+## Classify (S4)
+
+```bash
+python -m etl.classify              # roles, title seniority and skills (about 5 minutes)
+python -m etl.classify --no-skills  # roles and title seniority only (seconds)
+```
+
+Requires S3 first. Rebuilds `classify_job` (`role_family`, and `title_seniority`, NULL when the title rules give no level) and writes `data/exchange/needs_llm_seniority.parquet` (postings with a description and no title seniority) for the LLM step ([docs/data_contract.md](docs/data_contract.md)). Then rebuilds `skill_category`, `skill_dictionary` and `job_skill` from `config/skill_taxonomy.yaml`, matching every skill against the title and description in DuckDB. It logs checks and shares (roles, seniority, AI-skill share, top skills). Role and seniority rules are in `classify` in `config/settings.yaml`; all rules: [docs/design.md](docs/design.md) section 6.
+
+Manual review of S4 (local, seconds; requires `python -m etl.classify` first):
+
+```bash
+python -m etl.review s4                # both S4 samples
+python -m etl.review s4 --only skills  # or --only roles
+```
+
+Writes to `data/classify/review/`: `s4_skill_matches.csv` (every AI-skill match in 50 postings with an AI skill, plus a few postings for each word that is often a company or a person, such as Braintrust or Envoy; each row shows the text around the match) and `s4_role_titles.csv` (100 postings per role family). Fill `correct` / `requirement` and `role_ok` / `seniority_ok` with Y / N. Settings: `classify.review` in `config/settings.yaml`.
 
 ## Daily update
 
@@ -106,6 +125,7 @@ New snapshots (from 2026-11-01) are added with the same modules, in order:
 python -m etl.extract --start 2026-11-01 --end 2026-11-13   # S1 for the new dates
 python -m etl.merge                                          # S2: rebuild stg_job, read descriptions for the new dates only
 python -m etl.clean                                          # S3: convert the new descriptions, rebuild clean_job
+python -m etl.classify                                       # S4: role family, title seniority and skills
 ```
 
 A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
