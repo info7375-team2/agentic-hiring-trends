@@ -837,6 +837,20 @@ trends:
   # (docs/design.md section 6). Search, graph and company views use all sources.
   headline_sources: [greenhouse, lever, ashby]
 
+aggregate:
+  # S6 (etl/aggregate.py; docs/design.md sections 5 and 6). Aggregates cover postings with
+  # duplicate_of NULL whose posting year is first_year or later; older postings are only in `jobs`.
+  first_year: 2023
+  # The month series starts here; months before the month of scope.mom_first_seen_cutoff use
+  # every posting of the month (partial), later months only postings first seen after the cutoff.
+  # It ends with the latest complete month of the snapshots.
+  month_series_start: 2026-01
+  # Company -USES-> Skill edges need at least this many postings of the company per year and skill.
+  min_uses_job_count: 1
+  # Synthetic category_trends subjects cat:ai_any (any AI skill) and cat:ai_any_excl_mlops
+  # (any AI skill outside ml_mlops); trend documents only, not graph vertices.
+  ai_any_series: false
+
 thresholds:
   # Prevalence is published only when the denominator is at least this many postings;
   # otherwise roll up to a longer period.
