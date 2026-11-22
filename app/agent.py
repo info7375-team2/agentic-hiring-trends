@@ -128,6 +128,8 @@ def build_tools(settings: dict[str, Any]) -> list[dict[str, Any]]:
             "optionally within one role family or seniority. Use for 'how has X changed', 'X share since "
             "April 2026', or comparing years. 'Agentic AI', 'RAG', 'LLM / GenAI', 'AI coding tools', "
             "'ML & MLOps', 'Cloud & DevOps' and the like are categories (subject_type 'category'); "
+            "'Any AI skill' (a posting with a skill in any AI category, the headline AI share) and "
+            "'AI without MLOps' are categories too; "
             "single technologies such as 'MCP', 'LangGraph' or 'Python' are skills.",
             {"subject": {"type": "string", "description": "Skill or category name, e.g. 'MCP' or 'RAG & Retrieval'."},
              "subject_type": {"type": "string", "enum": SUBJECT_TYPES,
@@ -323,7 +325,7 @@ def _run_skill_trend(b: Backends, settings: dict, args: dict) -> ToolResult:
         raise MissingArgument("missing argument 'subject_type': pass 'skill' for one skill or 'category' "
                               "for a skill category such as 'Agentic AI' or 'RAG'")
     if subject_type == "category":
-        subject_id = resolve_category(args["subject"])
+        subject_id = resolve_category(args["subject"], trends=True)
         _require(("category_trends container", b.category_trends))
     elif subject_type == "skill":
         subject_id = resolve_skill(args["subject"])

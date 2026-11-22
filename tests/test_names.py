@@ -59,6 +59,18 @@ class ResolveCategoryTest(unittest.TestCase):
         self.assertEqual(resolve_category("Cloud & DevOps"), "cat:cloud_devops")
         self.assertEqual(resolve_category("infrastructure"), "cat:cloud_devops")
 
+    def test_trend_only_ai_categories(self):
+        for text in ("any AI skill", "AI overall", "cat:ai_any", "Any AI skill"):
+            self.assertEqual(resolve_category(text, trends=True), "cat:ai_any", text)
+        for text in ("AI without MLOps", "AI excluding ML", "cat:ai_any_excl_mlops"):
+            self.assertEqual(resolve_category(text, trends=True), "cat:ai_any_excl_mlops", text)
+        with self.assertRaises(NameResolutionError):  # not a graph vertex
+            resolve_category("any AI skill")
+        self.assertEqual(resolve_subject("any AI skill"), "cat:ai_any")
+        self.assertEqual(resolve_subject("MCP"), "skill:mcp")
+        with self.assertRaises(NameResolutionError):
+            resolve_subject("quantum basket weaving")
+
     def test_unknown(self):
         with self.assertRaises(NameResolutionError) as ctx:
             resolve_category("Agentik AI")

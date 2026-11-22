@@ -1815,6 +1815,248 @@
    "job_count": 5211,
    "total_jobs": 38600,
    "prevalence_pct": 13.5
+  },
+  {
+   "id": "cat:ai_any|2026-04|month|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026-04",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 1488,
+   "total_jobs": 3120,
+   "prevalence_pct": 47.69
+  },
+  {
+   "id": "cat:ai_any|2026-05|month|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026-05",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2721,
+   "total_jobs": 5640,
+   "prevalence_pct": 48.24
+  },
+  {
+   "id": "cat:ai_any|2026-06|month|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026-06",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2884,
+   "total_jobs": 5910,
+   "prevalence_pct": 48.8
+  },
+  {
+   "id": "cat:ai_any|2026-07|month|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026-07",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 3000,
+   "total_jobs": 6080,
+   "prevalence_pct": 49.34
+  },
+  {
+   "id": "cat:ai_any|2026-08|month|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026-08",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 3204,
+   "total_jobs": 6420,
+   "prevalence_pct": 49.91
+  },
+  {
+   "id": "cat:ai_any|2026-09|month|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026-09",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 3143,
+   "total_jobs": 6230,
+   "prevalence_pct": 50.45
+  },
+  {
+   "id": "cat:ai_any|2026-10|month|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026-10",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 3335,
+   "total_jobs": 6540,
+   "prevalence_pct": 50.99
+  },
+  {
+   "id": "cat:ai_any|2023|year|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2023",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 134,
+   "total_jobs": 432,
+   "prevalence_pct": 31.02
+  },
+  {
+   "id": "cat:ai_any|2024|year|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2024",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 442,
+   "total_jobs": 1210,
+   "prevalence_pct": 36.53
+  },
+  {
+   "id": "cat:ai_any|2025|year|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2025",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2153,
+   "total_jobs": 4870,
+   "prevalence_pct": 44.21
+  },
+  {
+   "id": "cat:ai_any|2026|year|all=all",
+   "category_id": "cat:ai_any",
+   "period": "2026",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 19686,
+   "total_jobs": 38600,
+   "prevalence_pct": 51.0
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026-04|month|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026-04",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 1173,
+   "total_jobs": 3120,
+   "prevalence_pct": 37.6
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026-05|month|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026-05",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2154,
+   "total_jobs": 5640,
+   "prevalence_pct": 38.19
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026-06|month|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026-06",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2293,
+   "total_jobs": 5910,
+   "prevalence_pct": 38.8
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026-07|month|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026-07",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2396,
+   "total_jobs": 6080,
+   "prevalence_pct": 39.41
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026-08|month|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026-08",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2568,
+   "total_jobs": 6420,
+   "prevalence_pct": 40.0
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026-09|month|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026-09",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2529,
+   "total_jobs": 6230,
+   "prevalence_pct": 40.59
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026-10|month|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026-10",
+   "period_type": "month",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 2694,
+   "total_jobs": 6540,
+   "prevalence_pct": 41.19
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2023|year|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2023",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 88,
+   "total_jobs": 432,
+   "prevalence_pct": 20.37
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2024|year|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2024",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 316,
+   "total_jobs": 1210,
+   "prevalence_pct": 26.12
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2025|year|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2025",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 1656,
+   "total_jobs": 4870,
+   "prevalence_pct": 34.0
+  },
+  {
+   "id": "cat:ai_any_excl_mlops|2026|year|all=all",
+   "category_id": "cat:ai_any_excl_mlops",
+   "period": "2026",
+   "period_type": "year",
+   "segment_type": "all",
+   "segment_value": "all",
+   "job_count": 15903,
+   "total_jobs": 38600,
+   "prevalence_pct": 41.2
   }
  ]
 }

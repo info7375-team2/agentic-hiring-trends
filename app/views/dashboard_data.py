@@ -20,7 +20,7 @@ from ai_services.trends import skill_trend
 from app import names
 
 # Shown first when present; the dashboard's headline story (agentic AI against a classic skill).
-PREFERRED_DEFAULTS = ("cat:agentic_ai", "skill:mcp", "skill:java")
+PREFERRED_DEFAULTS = ("cat:ai_any", "cat:agentic_ai", "skill:mcp", "skill:java")
 ALL_SEGMENT = ("all", "all")
 QUERY_FAILED = ("Trend query failed: {error}. If the live trend containers are not loaded yet, "
                 "turn off 'Live trend data' in the sidebar to see the sample.")
@@ -41,7 +41,8 @@ class SubjectTrend:
 
 def subject_labels(taxonomy: dict[str, Any]) -> dict[str, str]:
     """Subject id -> display label for every category and skill in the taxonomy (categories first)."""
-    labels = {f"{names.CATEGORY_PREFIX}{c['id']}": f"Category: {c['name']}" for c in taxonomy["categories"]}
+    labels = {f"{names.CATEGORY_PREFIX}{cid}": f"Category: {name}" for cid, name in names.TREND_CATEGORIES.items()}
+    labels.update({f"{names.CATEGORY_PREFIX}{c['id']}": f"Category: {c['name']}" for c in taxonomy["categories"]})
     labels.update({f"{names.SKILL_PREFIX}{s['id']}": f"Skill: {s['name']}" for s in taxonomy["skills"]})
     return labels
 

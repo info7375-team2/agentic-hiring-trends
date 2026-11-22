@@ -41,7 +41,8 @@ class DashboardDataTest(unittest.TestCase):
         available = dd.fixture_subjects(self.fixture)
         self.assertIn("skill:mcp", available)
         defaults = dd.default_subjects(list(self.labels), available)
-        self.assertEqual(defaults, ["cat:agentic_ai", "skill:mcp", "skill:java"])
+        self.assertEqual(defaults, ["cat:ai_any", "cat:agentic_ai", "skill:mcp", "skill:java"])
+        self.assertEqual(self.labels["cat:ai_any"], "Category: Any AI skill")
         self.assertEqual(dd.default_subjects(["skill:go", "skill:rust"], ["skill:rust"]), ["skill:rust"])
         self.assertEqual(dd.fixture_subjects(object()), [])
 
@@ -135,7 +136,7 @@ class DashboardPageTest(unittest.TestCase):
         self.assertFalse(at.exception, [e.value for e in at.exception])
         self.assertTrue(any("Sample data" in i.value for i in at.info))
         self.assertEqual(len(at.dataframe), 1)
-        self.assertEqual(len(at.expander), 3)  # one evidence block per default subject
+        self.assertEqual(len(at.expander), 4)  # one evidence block per default subject
         self.assertFalse(at.error)
 
     def test_unknown_name_and_year_view(self) -> None:

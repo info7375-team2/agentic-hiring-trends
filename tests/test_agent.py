@@ -236,6 +236,11 @@ class DispatchTest(AgentTestCase):
         self.assertEqual(a2[3], "cat:rag_retrieval")
         self.assertEqual(k2, {"segment_type": "role_family", "segment_value": "Backend", "period_type": "year"})
 
+    def test_skill_trend_any_ai_category(self):
+        b = self.backends("OAI")
+        run_tool("skill_trend", {"subject": "any AI skill", "subject_type": "category"}, b, SETTINGS)
+        self.assertEqual(self.tools.calls[-1][1][3], "cat:ai_any")
+
     def test_subject_type_is_required(self):
         result, content = run_tool("skill_trend", {"subject": "Agentic AI"}, self.backends("OAI"), SETTINGS)
         error = json.loads(content)["error"]
