@@ -796,6 +796,19 @@ ai:
   EMBED_MAX_CHARS: 24000
   CHAT_MODEL: gpt-5-mini   # reasoning model: use max_completion_tokens and reasoning_effort
   API_VERSION: "2024-10-21"
+  # S5 LLM seniority (ai_services/seniority.py): one chat call per posting in
+  # needs_llm_seniority.parquet. Years map to a level: below Mid → Entry, Mid up to Senior → Mid,
+  # Senior up to Staff+ → Senior, Staff+ and above → Staff+ (P2 section 7.2: <2, 2–4, 5–7, ≥8).
+  SENIORITY_REASONING_EFFORT: low
+  SENIORITY_MAX_COMPLETION_TOKENS: 2000   # includes reasoning tokens (0–64 seen in a test of 5)
+  SENIORITY_MAX_CHARS: 24000              # longest description in the initial load: 24,369
+  SENIORITY_WORKERS: 16                   # parallel calls; ~2 s each, far below the 1M tokens/min limit
+  SENIORITY_PART_SIZE: 500                # results per part file (resume granularity)
+  SENIORITY_SAMPLE_SEED: 7375             # --limit takes a random sample with this seed
+  SENIORITY_YEARS:
+    Mid: 2
+    Senior: 5
+    Staff+: 8
 
 azure:
   # Names only; endpoints and keys are in .env / GitHub Secrets (docs/azure.md).
