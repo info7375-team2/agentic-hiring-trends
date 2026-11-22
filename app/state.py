@@ -68,6 +68,13 @@ def _backends(live_trends: bool) -> Backends:
                                trends_are_fixture=False)
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def latest_trend_month(_category_trends: Any) -> str | None:
+    """Latest month in the live `category_trends`, cached for an hour (one live container per process)."""
+    from app.views.dashboard_data import latest_month
+    return latest_month(_category_trends)
+
+
 def live_trends_toggle() -> None:
     """Sidebar toggle for real trend containers (after S7) or the sample; drawn once in app/main.py."""
     st.sidebar.toggle("Live trend data (after S7)", value=False, key=LIVE_TRENDS_KEY,

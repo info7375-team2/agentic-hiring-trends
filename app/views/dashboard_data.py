@@ -11,10 +11,14 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+import logging
+import re
+
 import altair as alt
 import pandas as pd
 
 from ai_services import vocab
+from ai_services.cosmos import run_query
 from ai_services.tool_result import ToolResult
 from ai_services.trends import skill_trend
 from app import names
@@ -27,6 +31,13 @@ QUERY_FAILED = ("Trend query failed: {error}. If the live trend containers are n
 TABLE_COLUMNS = ["subject", "period", "coverage", "job_count", "total_jobs", "prevalence_pct", "ci_low_pct",
                  "ci_high_pct"]
 COMPLETE = "complete"
+# The latest month in the data: a single-partition query on the headline series, a few RU.
+LATEST_MONTH_SUBJECT = "cat:ai_any"
+LATEST_MONTH_SQL = ("SELECT VALUE MAX(c.period) FROM c WHERE c.category_id = @subject_id "
+                    "AND c.period_type = 'month' AND c.segment_type = 'all'")
+MONTH = re.compile(r"\d{4}-\d{2}")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -103,11 +114,29 @@ def last_complete_month(today: date | None = None) -> str:
     return _add_month(_month(today), -1)
 
 
-def period_options(settings: dict[str, Any], period_type: str, today: date | None = None) -> list[str]:
+def latest_month(category_container: Any) -> str | None:
+    """Latest month of `cat:ai_any` in `category_trends`, or None when the query fails or finds none.
+
+    S6 ends the series at the latest complete month of the snapshots, which lags the calendar
+    when the pipeline does; the live dashboard uses this month instead of `last_complete_month`.
+    """
+    params = [{"name": "@subject_id", "value": LATEST_MONTH_SUBJECT}]
+    try:
+        items, _ = run_query(category_container, LATEST_MONTH_SQL, params, partition_key=LATEST_MONTH_SUBJECT)
+    except Exception as exc:  # container missing or unreachable: fall back to the calendar
+        logger.warning("Latest trend month not available: %s", exc)
+        return None
+    value = items[0] if items else None
+    return value if isinstance(value, str) and MONTH.fullmatch(value) else None
+
+
+def period_options(settings: dict[str, Any], period_type: str, today: date | None = None,
+                   latest: str | None = None) -> list[str]:
     """Selectable periods: years FIRST_YEAR..LAST_YEAR, or the months S6 writes.
 
-    Months run from `aggregate.month_series_start` (2026-01) to the latest complete month, capped
-    at December of LAST_YEAR; earlier months have no trend documents.
+    Months run from `aggregate.month_series_start` (2026-01) to `latest` (the latest month in the
+    data, live mode) or else the latest complete calendar month, capped at December of LAST_YEAR;
+    earlier months have no trend documents.
     """
     years = vocab.years(settings)
     if period_type == "year":
@@ -115,7 +144,7 @@ def period_options(settings: dict[str, Any], period_type: str, today: date | Non
     if period_type != "month":
         raise ValueError(f"period_type must be 'month' or 'year', got {period_type!r}")
     start = _month(settings["aggregate"]["month_series_start"])
-    end = min(last_complete_month(today), f"{years[-1]}-12")
+    end = min(latest or last_complete_month(today), f"{years[-1]}-12")
     options, month = [], start
     while month <= end:
         options.append(month)
@@ -123,9 +152,10 @@ def period_options(settings: dict[str, Any], period_type: str, today: date | Non
     return options or [start]
 
 
-def default_range(settings: dict[str, Any], period_type: str, today: date | None = None) -> tuple[str, str]:
+def default_range(settings: dict[str, Any], period_type: str, today: date | None = None,
+                  latest: str | None = None) -> tuple[str, str]:
     """Default (since, until): every option, partial months included (they are marked)."""
-    options = period_options(settings, period_type, today)
+    options = period_options(settings, period_type, today, latest)
     return options[0], options[-1]
 
 
@@ -218,7 +248,7 @@ def trend_chart(frame: pd.DataFrame, period_type: str) -> alt.LayerChart:
     line = base.mark_line().encode(y="prevalence_pct:Q")
     points = base.mark_point(size=60, filled=False, strokeWidth=2).encode(
         y="prevalence_pct:Q",
-        fill=alt.condition(f"datum.coverage == '{COMPLETE}'", alt.Color("subject:N", legend=None), alt.value("white")),
+        fill=alt.condition(f"datum.coverage == '{COMPLETE}'", alt.Color("subject:N", legend=None), alt.value("transparent")),
         tooltip=tooltip,
     )
     return alt.layer(band, line, points)

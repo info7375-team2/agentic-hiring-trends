@@ -70,6 +70,27 @@ class DashboardDataTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             dd.period_options(self.settings, "week")
 
+    def test_months_end_at_the_latest_month_in_the_data(self) -> None:
+        class Trends:
+            def __init__(self, items):
+                self.items, self.calls = items, []
+
+            def query_items(self, query, parameters=None, partition_key=None, **_):
+                self.calls.append((query, partition_key))
+                if isinstance(self.items, Exception):
+                    raise self.items
+                return self.items
+
+        lagging = Trends(["2026-09"])
+        self.assertEqual(dd.latest_month(lagging), "2026-09")
+        self.assertEqual(lagging.calls[0][1], "cat:ai_any")  # one partition
+        today = date(2026, 11, 21)
+        self.assertEqual(dd.period_options(self.settings, "month", today, latest="2026-09")[-1], "2026-09")
+        self.assertEqual(dd.default_range(self.settings, "month", today, latest="2026-09"), ("2026-01", "2026-09"))
+        self.assertEqual(dd.period_options(self.settings, "month", today, latest=None)[-1], "2026-10")
+        for items in ([], [None], ["2026"], RuntimeError("container not found")):
+            self.assertIsNone(dd.latest_month(Trends(items)))
+
     def test_coverage_marks_partial_periods(self) -> None:
         today = date(2026, 11, 21)
         self.assertEqual(dd.coverage(self.settings, "2026-03", today), "partial: posting date")
@@ -139,6 +160,8 @@ class DashboardDataTest(unittest.TestCase):
         marks = [layer["mark"]["type"] if isinstance(layer["mark"], dict) else layer["mark"]
                  for layer in spec["layer"]]
         self.assertEqual(marks, ["area", "line", "point"])
+        fill = spec["layer"][2]["encoding"]["fill"]
+        self.assertEqual(fill["value"], "transparent")  # hollow on light and dark themes
 
 
 class DashboardPageTest(unittest.TestCase):

@@ -8,6 +8,8 @@ import threading
 import unittest
 from pathlib import Path
 
+from gremlin_python.driver.protocol import GremlinServerError
+
 from graph import load
 
 VERTICES = [
@@ -80,6 +82,51 @@ def _fake():
         vertices={"Skill": ["skill:llm", "skill:java", "skill:gone"], "SkillCategory": ["cat:agentic_ai"],
                   "Company": ["greenhouse:x"]},  # label not in the file
     )
+
+
+def _gremlin_error(cosmos_status, retry_after=None):
+    attributes = {"x-ms-status-code": cosmos_status}
+    if retry_after is not None:
+        attributes["x-ms-retry-after-ms"] = retry_after
+    return GremlinServerError({"code": 500, "message": "error", "attributes": attributes})
+
+
+class Throttled:
+    """Raises the given errors in turn, then answers."""
+
+    def __init__(self, *errors):
+        self.errors = list(errors)
+        self.calls = 0
+
+    def submit(self, query, bindings):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return _ResultSet(["ok"])
+
+
+class RetryTest(unittest.TestCase):
+    def test_429_is_retried_after_the_asked_wait(self):
+        waits = []
+        gremlin = Throttled(_gremlin_error(429, "00:00:00.0500000"), _gremlin_error("429", "120"))
+        items, ru = load.fetch(gremlin, "g.V()", {}, sleep=waits.append)
+        self.assertEqual((items, ru, gremlin.calls), (["ok"], 2.5, 3))
+        self.assertEqual(waits, [0.05, 0.12])
+
+    def test_backoff_without_retry_after_grows(self):
+        waits = []
+        load.fetch(Throttled(_gremlin_error(429), _gremlin_error(429), _gremlin_error(429)), "g.V()", {},
+                   sleep=waits.append)
+        self.assertEqual(len(waits), 3)
+        self.assertTrue(waits[0] <= load.RETRY_BASE_SECONDS < waits[2] <= load.RETRY_CAP_SECONDS)
+
+    def test_other_errors_and_too_many_retries_raise(self):
+        with self.assertRaises(GremlinServerError):
+            load.fetch(Throttled(_gremlin_error(400)), "g.V()", {}, sleep=lambda _: None)
+        gremlin = Throttled(*[_gremlin_error(429, "1")] * (load.RETRY_MAX + 1))
+        with self.assertRaises(GremlinServerError):
+            load.fetch(gremlin, "g.V()", {}, sleep=lambda _: None)
+        self.assertEqual(gremlin.calls, load.RETRY_MAX + 1)
 
 
 class EdgeGroupsTest(unittest.TestCase):
@@ -208,16 +255,44 @@ class ChangeDetectionTest(unittest.TestCase):
         self.assertEqual(len(self.run_load(FakeGremlin(), metrics=False)), 5)  # graph has no vertices
         self.assertEqual(len(self.run_load(_fake(), metrics=False, full=True)), 5)
 
-    def test_dry_run_and_failure_keep_the_old_state(self):
+    def test_dry_run_writes_no_state(self):
         self.run_load(_fake(), dry_run=True, metrics=False)
         self.assertFalse(self.state.exists())
-        self.run_load(_fake(), metrics=False)
-        before = self.state.read_bytes()
+
+    def test_failed_run_keeps_its_progress(self):
         fake = _fake()
         fake.fail_on = load.UPSERT_EDGE
         with self.assertRaises(RuntimeError):
-            self.run_load(fake, edges=[dict(EDGES[0], count=10), EDGES[1]], metrics=False)
-        self.assertEqual(self.state.read_bytes(), before)
+            self.run_load(fake, metrics=False)
+        self.assertEqual(len(load.read_state(self.state)), 3)  # the three vertices were written
+        writes = self.run_load(_fake(), metrics=False)
+        self.assertEqual([q.startswith(load.UPSERT_EDGE) for q in writes], [True, True])  # only the edges again
+
+    def test_failed_write_is_not_in_the_state(self):
+        self.run_load(_fake(), metrics=False)
+        fake = _fake()
+        fake.fail_on = load.UPSERT_EDGE
+        changed = [dict(EDGES[0], count=10), EDGES[1]]
+        with self.assertRaises(RuntimeError):
+            self.run_load(fake, edges=changed, metrics=False)
+        state = load.read_state(self.state)
+        self.assertNotIn(load.fingerprint(load.edge_query(EDGES[0])), state)  # old value: not in the file
+        self.assertNotIn(load.fingerprint(load.edge_query(changed[0])), state)  # new value: never written
+        self.assertIn(load.fingerprint(load.edge_query(EDGES[1])), state)  # unchanged: kept
+        fake = _fake()
+        self.run_load(fake, edges=changed, metrics=False)
+        self.assertEqual([b["p_count"] for q, b in fake.calls if q.startswith(load.UPSERT_EDGE)], [10])
+
+    def test_progress_is_saved_every_n_writes(self):
+        progress = load.Progress(self.state, {"kept"}, every=2)
+        progress.add(load.edge_query(EDGES[0]))
+        self.assertFalse(self.state.exists())
+        progress.add(load.edge_query(EDGES[1]))
+        self.assertEqual(len(load.read_state(self.state)), 3)
+        progress.add(load.vertex_query(VERTICES[0]))
+        self.assertEqual(len(load.read_state(self.state)), 3)  # not yet saved
+        progress.save()
+        self.assertEqual(len(load.read_state(self.state)), 4)
 
     def test_fingerprint_is_stable_and_value_sensitive(self):
         q = load.edge_query(EDGES[0])

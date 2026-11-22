@@ -9,7 +9,7 @@ from __future__ import annotations
 import streamlit as st
 
 from app import names
-from app.state import get_backends, get_settings, sample_banner, show_tool_result
+from app.state import get_backends, get_settings, latest_trend_month, sample_banner, show_tool_result
 from app.views import dashboard_data as dd
 
 st.title("Trend dashboard")
@@ -49,11 +49,15 @@ col_period, col_segment = st.columns(2)
 period_type = col_period.radio("Period", ["month", "year"], horizontal=True, format_func=str.capitalize)
 segment = col_segment.selectbox("Segment", dd.segment_options(settings), format_func=dd.segment_label)
 
-options = dd.period_options(settings, period_type)
-since, until = st.select_slider("Period range", options=options, value=dd.default_range(settings, period_type),
+# Live: months end at the latest month in the data (it lags the calendar when the pipeline does).
+latest = None if backends.trends_are_fixture else latest_trend_month(backends.category_trends)
+options = dd.period_options(settings, period_type, latest=latest)
+since, until = st.select_slider("Period range", options=options,
+                                value=dd.default_range(settings, period_type, latest=latest),
                                 key=f"range_{period_type}",
-                                help="Months run from the start of the monthly series to the latest complete "
-                                     "month; partial months are drawn as hollow points.")
+                                help="Months run from the start of the monthly series to the latest month in the "
+                                     "data (sample: the latest complete month); partial months are drawn as "
+                                     "hollow points.")
 
 if not subjects:
     st.info("Pick at least one skill or category.")

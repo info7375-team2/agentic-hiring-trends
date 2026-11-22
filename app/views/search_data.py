@@ -24,6 +24,7 @@ REMOTE_CHOICES: dict[str, bool | None] = {"Any": None, "Remote only": True, "Not
 
 # Same fields as the hybrid_search projection (ai_services.search.PROJECTION).
 PROJECTED_FIELDS = ("job_id", "title", "company_name", "role_family", "seniority", "locations", "remote",
+                    "copy_count", "copy_locations",
                     "posted_month", "apply_url", "embedding_source")
 
 # Keyword weights of the local stand-in: a title hit counts more than a description hit.
@@ -136,6 +137,12 @@ def format_locations(locations: Any) -> str:
     return " | ".join(str(x) for x in locations)
 
 
+def other_locations(row: dict[str, Any]) -> list[str]:
+    """Locations of the job's other location copies (S7 `copy_locations`), minus its own locations."""
+    own = set(row.get("locations") or [])
+    return [str(x) for x in row.get("copy_locations") or [] if x not in own]
+
+
 def format_remote(remote: Any) -> str:
     return {True: "Remote", False: "On-site / hybrid"}.get(remote, "Not stated")
 
@@ -147,6 +154,7 @@ def results_table(rows: list[dict[str, Any]]) -> pd.DataFrame:
         "Title": r.get("title") or "",
         "Company": r.get("company_name") or "",
         "Location": format_locations(r.get("locations")),
+        "Other locations": format_locations(other_locations(r)),
         "Remote": format_remote(r.get("remote")),
         "Seniority": r.get("seniority") or "",
         "Role family": r.get("role_family") or "",
@@ -155,18 +163,25 @@ def results_table(rows: list[dict[str, Any]]) -> pd.DataFrame:
         "Score": r.get("score"),
         "Link": r.get("apply_url") or None,
     } for i, r in enumerate(rows, start=1)]
-    columns = ["Rank", "Title", "Company", "Location", "Remote", "Seniority", "Role family", "Posted",
+    columns = ["Rank", "Title", "Company", "Location", "Other locations", "Remote", "Seniority", "Role family", "Posted",
                "Title only", "Score", "Link"]
     frame = pd.DataFrame(records, columns=columns)
+    if not frame["Other locations"].astype(bool).any():  # no location copies among the results
+        frame = frame.drop(columns="Other locations")
     if frame["Score"].isna().all():  # live hybrid search rows carry rank only, no score
         frame = frame.drop(columns="Score")
     return frame
 
 
+def _also_at(row: dict[str, Any]) -> str:
+    others = other_locations(row)
+    return f"+{len(others)} other location{'s' if len(others) != 1 else ''}" if others else ""
+
+
 def card_caption(row: dict[str, Any], rank: int) -> str:
     """One-line summary under a result card's title."""
     parts = [f"#{rank}", row.get("company_name") or "Unknown company", format_locations(row.get("locations")),
-             format_remote(row.get("remote")), row.get("seniority") or "", row.get("role_family") or "",
+             _also_at(row), format_remote(row.get("remote")), row.get("seniority") or "", row.get("role_family") or "",
              f"posted {row['posted_month']}" if row.get("posted_month") else ""]
     if row.get("score") is not None:
         parts.append(f"score {row['score']}")

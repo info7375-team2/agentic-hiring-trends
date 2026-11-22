@@ -16,6 +16,11 @@
    "locations": [
     "San Francisco, CA"
    ],
+   "copy_count": 2,
+   "copy_locations": [
+    "New York, NY",
+    "Seattle, WA"
+   ],
    "remote": false,
    "employment_type": "Full-time",
    "posted_at": "2026-09-10T00:00:00Z",

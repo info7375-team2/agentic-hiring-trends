@@ -904,3 +904,4 @@ graph:
   LOUVAIN_RESOLUTION: 1.0    # >1 gives more, smaller communities; <1 fewer, larger ones
   DROP_BATCH: 100            # ids per g.E(...).drop() / g.V(...).drop() query when pruning
   STATE_FILE: data/graph_state/load_state.parquet  # fingerprints of the last load; unchanged writes are skipped
+  STATE_SAVE_EVERY: 5000     # save the load state every N writes, so a failed run resends only the rest
