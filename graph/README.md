@@ -4,22 +4,34 @@ This folder is owned by Ruoxuan Chen.
 
 | Module | Kind | Purpose |
 |---|---|---|
-| `load.py` | real | `graph_vertices.parquet` / `graph_edges.parquet` → Gremlin `skill_graph` (contract format, `docs/data_contract.md`) |
+| `load.py` | real | `graph_vertices.parquet` / `graph_edges.parquet` → Gremlin `skill_graph` (contract format, `docs/data_contract.md`); writes Skill metrics, prunes stale edges |
+| `analytics.py` | real | NetworkX per year: `skill_metrics` (Louvain community, degree centrality), `ai_community_summary`, `community_shift`, `metrics_queries` (write-back as `community_<year>` / `centrality_<year>`) |
+| `queries.py` | agent tool | `skills_for_role`, `co_occurring_skills`, `bridge_skills` (Gremlin traversals, P2 section 10) |
 | `pilot_graph.py` | pilot | Builds pilot graph files from the pilot sample, demo traversals, delete (remove once S6 exists) |
 
-Commands: [README.md](../README.md#ai-services-and-graph-pilot).
+Commands: [README.md](../README.md#ai-services-and-graph-pilot). Real load and analytics:
+
+```bash
+python -m graph.analytics [--out data/graph_metrics.parquet]   # local only: AI communities per year
+python -m graph.load --dry-run --prune --prune-vertices         # read-only: what would be upserted / dropped
+python -m graph.load --prune                                    # daily refresh: upsert, metrics, drop stale edges
+python -m graph.load --prune-vertices                           # manual: also drop vertices missing from the file
+```
 
 ## Notes
 
 - **Ids:** every vertex id is `shared.cosmos_ids.encode_cosmos_id(original)` and is also `/pk`; the original id is kept in the `key` property. Example: Role `ML/AI` is stored as `ML%2FAI`; Company `greenhouse:anthropic` is unchanged.
 - **Idempotent:** vertex and edge ids are deterministic (edge: label, endpoints, period, seniority), so a re-run upserts instead of duplicating.
 - **Cost:** a full pilot load (299 vertices, 1,677 edges) is about 55k RU, about $0.01 on serverless.
+- **Load order:** upsert vertices, upsert edges, write Skill metrics (`--no-metrics` skips), then prune, so a failure part-way never leaves the graph emptier than before.
+- **Pruning (`--prune`, opt-in; the daily workflow passes it):** groups are (label, period), BELONGS_TO is one group without a period. Only groups present in the new edges file are pruned: a file with only 2026 leaves 2023–2025 untouched. Stale vertices (labels in the file, ids not in it) are always reported with `--prune` and dropped only with `--prune-vertices`. Drops go by id in chunks of `graph.DROP_BATCH`.
+- **Analytics:** per year, all Skill vertices plus that year's CO_OCCURS_WITH rows. Louvain (`graph.LOUVAIN_SEED`, `graph.LOUVAIN_RESOLUTION`) weighted by `count`, not `lift`: lift is largest for rare pairs and near 1 for common skills, so it would build communities around niche skills. Centrality is degree centrality (share of other skills a skill is paired with). A community is labelled by its most central member (`skill:java`), so years can be compared; unpaired skills get no community and their `community_<year>` property is removed.
 - **Data Explorer:** Gremlin account → Data Explorer → `jobmarket` → `skill_graph` → Graph, e.g. `g.V('skill:llm').bothE('CO_OCCURS_WITH').otherV()`.
 
 ## TODO
 
-- [ ] Remove stale edges: the loader only adds and updates, so edges that disappear from a new graph file stay in the graph. Exchange files are replaced as a whole on each run, so drop edges (per label and period) that are not in the new file before the daily refresh.
-- [ ] Agree the period grain with Sisi (S6): years (2023–2026) for the graph, monthly series in `skill_trends`; see the open discussion in the pilot PR.
-- [ ] Community and centrality (`community_<year>`, `centrality_<year>` on Skill) from NetworkX once the S6 co-occurrence pairs exist.
-- [ ] Agent tools: Gremlin traversals such as "skills that entry-level backend roles require" and "skills paired with Java".
-- [ ] Empty `skill_graph` before the real load: `python -m graph.pilot_graph delete`.
+- [x] Remove stale edges: `graph.load --prune` (per label and period present in the file). Add `--prune` to the daily workflow's graph step.
+- [x] Period grain agreed: years (2023–2026) in the graph, monthly series in `skill_trends` (`docs/data_contract.md`).
+- [x] Community and centrality (`community_<year>`, `centrality_<year>` on Skill): `graph/analytics.py`, written by `graph.load`. Check the communities on the real S6 pairs (`python -m graph.analytics`) and tune `LOUVAIN_RESOLUTION` if they are too coarse.
+- [x] Agent tools: `graph/queries.py`. Re-measure `bridge_skills` RU on the real graph (about 180 RU on the 26-skill pilot).
+- [x] Pilot vertices and edges deleted from `skill_graph` (2026-11-21); the graph is empty until the real load.

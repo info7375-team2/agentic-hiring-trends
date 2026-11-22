@@ -1,0 +1,161 @@
+"""Tests for graph.load pruning and ordering with a fake Gremlin client. Run: python -m unittest discover tests"""
+
+import threading
+import unittest
+
+from graph import load
+
+VERTICES = [
+    {"id": "skill:llm", "label": "Skill", "name": "LLM", "is_ai_skill": True},
+    {"id": "skill:java", "label": "Skill", "name": "Java", "is_ai_skill": False},
+    {"id": "cat:agentic_ai", "label": "SkillCategory", "name": "Agentic AI", "is_ai_skill": None},
+]
+EDGES = [
+    {"label": "CO_OCCURS_WITH", "out_id": "skill:llm", "in_id": "skill:java", "period": "2026", "count": 9, "lift": 1.2},
+    {"label": "BELONGS_TO", "out_id": "skill:llm", "in_id": "cat:agentic_ai", "period": None},
+]
+KEEP_CO = load.edge_id(EDGES[0])
+KEEP_BT = load.edge_id(EDGES[1])
+
+
+class _Future:
+    def __init__(self, items):
+        self._items = items
+
+    def result(self):
+        return self._items
+
+
+class _ResultSet:
+    def __init__(self, items):
+        self._items = items
+        self.status_attributes = {"x-ms-total-request-charge": 2.5}
+
+    def all(self):
+        return _Future(self._items)
+
+
+class FakeGremlin:
+    """Answers id listings from `existing`; records every query in order."""
+
+    def __init__(self, edges=None, vertices=None):
+        self.edges = edges or {}        # (label, period|None) -> ids in the graph
+        self.vertices = vertices or {}  # label -> ids in the graph
+        self.calls: list[tuple[str, dict]] = []
+        self._lock = threading.Lock()
+
+    def submit(self, query, bindings):
+        with self._lock:
+            self.calls.append((query, dict(bindings)))
+        if query == load.LIST_EDGE_IDS:
+            return _ResultSet(self.edges.get((bindings["lbl"], bindings["period"]), []))
+        if query == load.LIST_EDGE_IDS_NO_PERIOD:
+            return _ResultSet(self.edges.get((bindings["lbl"], None), []))
+        if query == load.LIST_VERTEX_IDS:
+            return _ResultSet(self.vertices.get(bindings["lbl"], []))
+        return _ResultSet([])
+
+    def drops(self, kind):
+        return [b for q, b in self.calls if q.startswith(f"g.{kind}(") and q.endswith(".drop()")]
+
+    def dropped(self, kind):
+        return sorted(v for b in self.drops(kind) for v in b.values())
+
+
+def _fake():
+    return FakeGremlin(
+        edges={("CO_OCCURS_WITH", "2026"): [KEEP_CO, "old-2026"],
+               ("CO_OCCURS_WITH", "2025"): ["old-2025"],  # group not in the file
+               ("BELONGS_TO", None): [KEEP_BT, "old-bt"]},
+        vertices={"Skill": ["skill:llm", "skill:java", "skill:gone"], "SkillCategory": ["cat:agentic_ai"],
+                  "Company": ["greenhouse:x"]},  # label not in the file
+    )
+
+
+class EdgeGroupsTest(unittest.TestCase):
+    def test_groups_by_label_and_period(self):
+        groups = load.edge_groups(EDGES)
+        self.assertEqual(groups, {("CO_OCCURS_WITH", "2026"): {KEEP_CO}, ("BELONGS_TO", None): {KEEP_BT}})
+
+    def test_nan_period_is_no_period(self):
+        row = dict(EDGES[1], period=float("nan"))
+        self.assertIn(("BELONGS_TO", None), load.edge_groups([row]))
+
+
+class DropQueriesTest(unittest.TestCase):
+    def test_chunks_with_bindings(self):
+        queries = load.drop_queries("E", ["a", "b", "c", "d", "e"], batch=2)
+        self.assertEqual([q for q, _ in queries], ["g.E(id0, id1).drop()", "g.E(id0, id1).drop()", "g.E(id0).drop()"])
+        self.assertEqual(queries[2][1], {"id0": "e"})
+
+    def test_empty_and_bad_kind(self):
+        self.assertEqual(load.drop_queries("V", [], batch=10), [])
+        with self.assertRaises(ValueError):
+            load.drop_queries("X", ["a"], batch=1)
+
+
+class PruneTest(unittest.TestCase):
+    def test_drops_stale_edges_of_groups_in_file_only(self):
+        fake = _fake()
+        load.load_records(fake, VERTICES, EDGES, {}, workers=2, prune_edges=True, metrics=False)
+        self.assertEqual(fake.dropped("E"), ["old-2026", "old-bt"])
+        self.assertNotIn("old-2025", fake.dropped("E"))
+        listed = [b for q, b in fake.calls if q in (load.LIST_EDGE_IDS, load.LIST_EDGE_IDS_NO_PERIOD)]
+        self.assertNotIn({"lbl": "CO_OCCURS_WITH", "period": "2025"}, listed)
+        self.assertEqual(fake.drops("V"), [])  # vertices are only reported
+
+    def test_vertex_report_and_explicit_drop(self):
+        fake = _fake()
+        stale, _ = load.stale_vertices(fake, VERTICES)
+        self.assertEqual(stale, {"Skill": ["skill:gone"], "SkillCategory": []})
+        load.load_records(fake, VERTICES, EDGES, {}, workers=1, prune_vertices=True, metrics=False)
+        self.assertEqual(fake.dropped("V"), ["skill:gone"])
+        self.assertEqual(fake.drops("E"), [])
+
+    def test_dry_run_writes_nothing(self):
+        fake = _fake()
+        load.load_records(fake, VERTICES, EDGES, {}, prune_edges=True, prune_vertices=True, dry_run=True)
+        writes = [q for q, _ in fake.calls if q not in (load.LIST_EDGE_IDS, load.LIST_EDGE_IDS_NO_PERIOD,
+                                                         load.LIST_VERTEX_IDS)]
+        self.assertEqual(writes, [])
+
+    def test_chunking_uses_drop_batch_setting(self):
+        fake = FakeGremlin(edges={("CO_OCCURS_WITH", "2026"): [KEEP_CO] + [f"old{i}" for i in range(5)]})
+        load.load_records(fake, VERTICES, EDGES[:1], {"graph": {"DROP_BATCH": 2}}, workers=1,
+                          prune_edges=True, metrics=False)
+        self.assertEqual([len(b) for b in fake.drops("E")], [2, 2, 1])
+
+    def test_prune_runs_after_upserts_and_metrics(self):
+        fake = _fake()
+        load.load_records(fake, VERTICES, EDGES, {}, workers=1, prune_edges=True)
+        kinds = []
+        for query, _ in fake.calls:
+            kind = ("vertex" if query.startswith(load.UPSERT_VERTEX) else
+                    "edge" if query.startswith(load.UPSERT_EDGE) else
+                    "metric" if "centrality_" in query else
+                    "list" if query.startswith(("g.E().hasLabel", "g.V().hasLabel")) else "drop")
+            if not kinds or kinds[-1] != kind:
+                kinds.append(kind)
+        self.assertEqual(kinds, ["vertex", "edge", "metric", "list", "drop"])
+
+    def test_metrics_skip_non_year_periods(self):
+        fake = _fake()
+        monthly = [dict(EDGES[0], period="2026-10"), EDGES[1]]
+        load.load_records(fake, VERTICES, monthly, {}, workers=1)
+        self.assertFalse(any("centrality_" in q for q, _ in fake.calls))
+
+    def test_no_prune_by_default(self):
+        fake = _fake()
+        load.load_records(fake, VERTICES, EDGES, {}, workers=1, metrics=False)
+        self.assertFalse(any(q.startswith(("g.E().hasLabel", "g.V().hasLabel")) for q, _ in fake.calls))
+
+    def test_dangling_edge_fails_before_any_call(self):
+        fake = _fake()
+        bad = EDGES + [dict(EDGES[0], in_id="skill:missing")]
+        with self.assertRaises(ValueError):
+            load.load_records(fake, VERTICES, bad, {}, prune_edges=True)
+        self.assertEqual(fake.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
