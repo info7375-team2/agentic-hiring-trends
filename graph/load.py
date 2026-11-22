@@ -21,16 +21,25 @@ failure part-way never leaves the graph emptier than before.
 - `--prune-vertices` also drops those vertices (Gremlin drops their edges with them).
 - `--dry-run` reads the graph and logs what would be upserted and dropped, and changes nothing.
 - `--no-metrics` skips writing `community_<year>` / `centrality_<year>` onto Skill vertices.
+- Only changes are sent: after a successful run the loader saves a fingerprint of every write
+  (query and bindings) to `graph.STATE_FILE`; the next run skips writes whose fingerprint is
+  unchanged. An unchanged upsert still costs about 17 RU (measured 2026-11-21: a new edge about
+  29 RU), so re-sending the whole file daily would cost about 4M RU. The graph ends up the same
+  either way. Without a state file, or when the graph has no vertices, everything is sent;
+  `--full` forces that (e.g. after the graph was changed by hand).
 
-The daily refresh passes `--prune`; `--prune-vertices` stays a manual step.
+The daily refresh passes `--prune`; `--prune-vertices` stays a manual step. It keeps the state
+file between runs (otherwise every run is a full load).
 
-Usage: python -m graph.load [--vertices PATH] [--edges PATH] [--workers N]
+Usage: python -m graph.load [--vertices PATH] [--edges PATH] [--workers N] [--full]
                             [--prune] [--prune-vertices] [--dry-run] [--no-metrics]
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import logging
 import math
 import os
@@ -219,35 +228,101 @@ def prune(gremlin: client.Client, vertices: list[dict[str, Any]], edges: list[di
     return ru
 
 
+# ---------------------------------------------------------------- change detection
+
+GRAPH_HAS_VERTICES = "g.V().limit(1).count()"
+Query = tuple[str, dict[str, Any]]
+
+
+def fingerprint(query: Query) -> str:
+    """Stable hash of one write (query text and bindings); equal fingerprints mean the same write."""
+    text, bindings = query
+    payload = json.dumps([text, bindings], sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def read_state(path: Path | None) -> set[str]:
+    """Fingerprints of the last successful run; empty when there is no state file."""
+    if path is None or not path.exists():
+        return set()
+    return set(pd.read_parquet(path)["fingerprint"])
+
+
+def write_state(path: Path, fingerprints: set[str]) -> None:
+    """Replace the state file atomically, so an interrupted write never leaves a partial state."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    pd.DataFrame({"fingerprint": sorted(fingerprints)}).to_parquet(tmp, index=False)
+    os.replace(tmp, path)
+
+
+def graph_is_empty(gremlin: client.Client) -> bool:
+    items, _ = fetch(gremlin, GRAPH_HAS_VERTICES, {})
+    return not items or int(items[0]) == 0
+
+
+def changed(queries: list[Query], previous: set[str]) -> tuple[list[Query], set[str]]:
+    """The writes not in `previous`, and the fingerprints of all writes (the next state)."""
+    prints = [fingerprint(q) for q in queries]
+    return [q for q, f in zip(queries, prints) if f not in previous], set(prints)
+
+
+def previous_state(gremlin: client.Client, state: Path | None, full: bool) -> set[str]:
+    """Fingerprints to skip: none for a full load, a missing state file or an empty graph."""
+    if state is None or full:
+        return set()
+    previous = read_state(state)
+    if not previous:
+        logger.info("No load state at %s: sending every write", state)
+    elif graph_is_empty(gremlin):
+        logger.warning("Graph has no vertices but a load state exists: sending every write")
+        return set()
+    return previous
+
+
+def metric_queries(vertices: list[dict[str, Any]], edges: list[dict[str, Any]],
+                   settings: dict[str, Any]) -> list[Query]:
+    seed, resolution = analytics.graph_settings(settings)
+    table = analytics.skill_metrics(pd.DataFrame(vertices), pd.DataFrame(edges), seed=seed, resolution=resolution)
+    years = table["period"].astype(str).str.fullmatch(r"\d{4}")
+    if not years.all():  # e.g. pilot files with monthly periods
+        logger.warning("Skipping metrics for non-year periods: %s", sorted(table.loc[~years, "period"].unique()))
+        table = table[years]
+    return analytics.metrics_queries(table)
+
+
 def load_records(gremlin: client.Client, vertices: list[dict[str, Any]], edges: list[dict[str, Any]],
                  settings: dict[str, Any], *, workers: int = 8, prune_edges: bool = False,
-                 prune_vertices: bool = False, dry_run: bool = False, metrics: bool = True) -> float:
-    """Upsert vertices, upsert edges, write Skill metrics, then prune; return the total RU."""
+                 prune_vertices: bool = False, dry_run: bool = False, metrics: bool = True,
+                 state: Path | None = None, full: bool = False) -> float:
+    """Upsert vertices, upsert edges, write Skill metrics, then prune; return the total RU.
+
+    With `state`, writes unchanged since the last successful run are skipped and the state file
+    is replaced after the writes succeed (not on a dry run).
+    """
     known = {v["id"] for v in vertices}
     dangling = [e for e in edges if e["out_id"] not in known or e["in_id"] not in known]
     if dangling:
         raise ValueError(f"{len(dangling)} edges point to vertices missing from the vertices file")
 
-    ru = 0.0
-    if dry_run:
-        logger.info("Dry run: would upsert %d vertices and %d edges", len(vertices), len(edges))
-    else:
-        ru_v = run_all(gremlin, [vertex_query(v) for v in vertices], workers, "vertices")
-        ru_e = run_all(gremlin, [edge_query(e) for e in edges], workers, "edges")
-        logger.info("Upserted %d vertices (%.0f RU) and %d edges (%.0f RU)", len(vertices), ru_v, len(edges), ru_e)
-        ru += ru_v + ru_e
-        if metrics:
-            seed, resolution = analytics.graph_settings(settings)
-            table = analytics.skill_metrics(pd.DataFrame(vertices), pd.DataFrame(edges),
-                                            seed=seed, resolution=resolution)
-            years = table["period"].astype(str).str.fullmatch(r"\d{4}")
-            if not years.all():  # e.g. pilot files with monthly periods
-                logger.warning("Skipping metrics for non-year periods: %s",
-                               sorted(table.loc[~years, "period"].unique()))
-                table = table[years]
-            ru_m = run_all(gremlin, analytics.metrics_queries(table), workers, "skill metrics")
-            logger.info("Wrote metrics for %d (skill, year) rows (%.0f RU)", len(table), ru_m)
-            ru += ru_m
+    previous = previous_state(gremlin, state, full)
+    steps = [("vertices", [vertex_query(v) for v in vertices]), ("edges", [edge_query(e) for e in edges])]
+    if metrics:
+        steps.append(("skill metrics", metric_queries(vertices, edges, settings)))
+
+    ru, prints = 0.0, set()
+    for desc, queries in steps:
+        todo, step_prints = changed(queries, previous)
+        prints |= step_prints
+        skipped = len(queries) - len(todo)
+        if dry_run:
+            logger.info("Dry run: would send %d of %d %s writes (%d unchanged)", len(todo), len(queries), desc, skipped)
+            continue
+        ru_step = run_all(gremlin, todo, workers, desc)
+        logger.info("Sent %d %s writes (%.0f RU); %d unchanged skipped", len(todo), desc, ru_step, skipped)
+        ru += ru_step
+    if state is not None and not dry_run:
+        write_state(state, prints)
     if prune_edges or prune_vertices or dry_run:
         batch = int((settings.get("graph") or {}).get("DROP_BATCH", DEFAULT_DROP_BATCH))
         ru_p = prune(gremlin, vertices, edges, workers=workers, batch=batch, drop_edges=prune_edges,
@@ -257,7 +332,7 @@ def load_records(gremlin: client.Client, vertices: list[dict[str, Any]], edges: 
     return ru
 
 
-def load(vertices_path: Path, edges_path: Path, workers: int, settings: dict[str, Any], **options: bool) -> None:
+def load(vertices_path: Path, edges_path: Path, workers: int, settings: dict[str, Any], **options: Any) -> None:
     vertices = pd.read_parquet(vertices_path).to_dict("records")
     edges = pd.read_parquet(edges_path).to_dict("records")
     gremlin = get_client(settings, pool_size=workers)
@@ -280,10 +355,14 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="log what would change; write nothing")
     parser.add_argument("--metrics", action=argparse.BooleanOptionalAction, default=True,
                         help="write community_<year> / centrality_<year> onto Skill vertices")
+    parser.add_argument("--state", default=settings["graph"]["STATE_FILE"],
+                        help="fingerprints of the last successful load; unchanged writes are skipped")
+    parser.add_argument("--full", action="store_true", help="send every write, ignoring the state file")
     args = parser.parse_args()
     setup_logging()
     load(project_path(args.vertices), project_path(args.edges), args.workers, settings,
-         prune_edges=args.prune, prune_vertices=args.prune_vertices, dry_run=args.dry_run, metrics=args.metrics)
+         prune_edges=args.prune, prune_vertices=args.prune_vertices, dry_run=args.dry_run, metrics=args.metrics,
+         state=project_path(args.state), full=args.full)
 
 
 if __name__ == "__main__":

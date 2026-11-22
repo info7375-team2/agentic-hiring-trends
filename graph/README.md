@@ -4,7 +4,7 @@ This folder is owned by Ruoxuan Chen.
 
 | Module | Kind | Purpose |
 |---|---|---|
-| `load.py` | real | `graph_vertices.parquet` / `graph_edges.parquet` → Gremlin `skill_graph` (contract format, `docs/data_contract.md`); writes Skill metrics, prunes stale edges |
+| `load.py` | real | `graph_vertices.parquet` / `graph_edges.parquet` → Gremlin `skill_graph` (contract format, `docs/data_contract.md`); writes Skill metrics, prunes stale edges; sends only writes that changed since the last load |
 | `analytics.py` | real | NetworkX per year: `skill_metrics` (Louvain community, degree centrality), `ai_community_summary`, `community_shift`, `metrics_queries` (write-back as `community_<year>` / `centrality_<year>`) |
 | `queries.py` | agent tool | `skills_for_role`, `co_occurring_skills`, `bridge_skills` (Gremlin traversals, P2 section 10) |
 | `pilot_graph.py` | pilot | Builds pilot graph files from the pilot sample, demo traversals, delete (remove once S6 exists) |
@@ -16,6 +16,7 @@ python -m graph.analytics [--out data/graph_metrics.parquet]   # local only: AI 
 python -m graph.load --dry-run --prune --prune-vertices         # read-only: what would be upserted / dropped
 python -m graph.load --prune                                    # daily refresh: upsert, metrics, drop stale edges
 python -m graph.load --prune-vertices                           # manual: also drop vertices missing from the file
+python -m graph.load --full --prune                             # send every write, ignoring the load state
 ```
 
 ## Notes
@@ -24,6 +25,7 @@ python -m graph.load --prune-vertices                           # manual: also d
 - **Idempotent:** vertex and edge ids are deterministic (edge: label, endpoints, period, seniority), so a re-run upserts instead of duplicating.
 - **Cost:** a full pilot load (299 vertices, 1,677 edges) is about 55k RU, about $0.01 on serverless.
 - **Load order:** upsert vertices, upsert edges, write Skill metrics (`--no-metrics` skips), then prune, so a failure part-way never leaves the graph emptier than before.
+- **Only changes are sent:** after a successful load the loader saves a fingerprint of every write to `graph.STATE_FILE` (`data/graph_state/load_state.parquet`, local, not committed); the next run skips unchanged writes. Measured on `skill_graph` (2026-11-21, serverless): a new vertex about 23 RU, a new edge about 29 RU, an unchanged re-upsert about 17 RU. With S6's initial files (7,720 vertices, 240,917 edges) the first load is about 7.1M RU (about $1.80 at $0.25 per million RU); re-sending everything daily would be about 4.2M RU (about $1 a day), while an unchanged rerun now costs one 3 RU check. A missing state file or an empty graph sends everything; after changing the graph by hand, run with `--full`. The daily workflow must keep the state file between runs (e.g. `actions/cache`), or every run is a full load.
 - **Pruning (`--prune`, opt-in; the daily workflow passes it):** groups are (label, period), BELONGS_TO is one group without a period. Only groups present in the new edges file are pruned: a file with only 2026 leaves 2023–2025 untouched. Stale vertices (labels in the file, ids not in it) are always reported with `--prune` and dropped only with `--prune-vertices`. Drops go by id in chunks of `graph.DROP_BATCH`.
 - **Analytics:** per year, all Skill vertices plus that year's CO_OCCURS_WITH rows. Louvain (`graph.LOUVAIN_SEED`, `graph.LOUVAIN_RESOLUTION`) weighted by `count`, not `lift`: lift is largest for rare pairs and near 1 for common skills, so it would build communities around niche skills. Centrality is degree centrality (share of other skills a skill is paired with). A community is labelled by its most central member (`skill:java`), so years can be compared; unpaired skills get no community and their `community_<year>` property is removed.
 - **Data Explorer:** Gremlin account → Data Explorer → `jobmarket` → `skill_graph` → Graph, e.g. `g.V('skill:llm').bothE('CO_OCCURS_WITH').otherV()`.

@@ -1,7 +1,12 @@
-"""Tests for graph.load pruning and ordering with a fake Gremlin client. Run: python -m unittest discover tests"""
+"""Tests for graph.load pruning, ordering and change detection with a fake Gremlin client.
 
+Run: python -m unittest discover tests
+"""
+
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 from graph import load
 
@@ -42,6 +47,7 @@ class FakeGremlin:
         self.edges = edges or {}        # (label, period|None) -> ids in the graph
         self.vertices = vertices or {}  # label -> ids in the graph
         self.calls: list[tuple[str, dict]] = []
+        self.fail_on: str | None = None  # query prefix that raises, to simulate a failed request
         self._lock = threading.Lock()
 
     def submit(self, query, bindings):
@@ -53,6 +59,10 @@ class FakeGremlin:
             return _ResultSet(self.edges.get((bindings["lbl"], None), []))
         if query == load.LIST_VERTEX_IDS:
             return _ResultSet(self.vertices.get(bindings["lbl"], []))
+        if query == load.GRAPH_HAS_VERTICES:
+            return _ResultSet([1 if self.vertices else 0])
+        if self.fail_on and query.startswith(self.fail_on):
+            raise RuntimeError("request failed")
         return _ResultSet([])
 
     def drops(self, kind):
@@ -155,6 +165,64 @@ class PruneTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             load.load_records(fake, VERTICES, bad, {}, prune_edges=True)
         self.assertEqual(fake.calls, [])
+
+
+class ChangeDetectionTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name) / "state" / "load_state.parquet"
+
+    def run_load(self, fake, edges=EDGES, **options):
+        load.load_records(fake, VERTICES, edges, {}, workers=1, state=self.state, **options)
+        return [q for q, _ in fake.calls if q.startswith((load.UPSERT_VERTEX, load.UPSERT_EDGE)) or "centrality_" in q]
+
+    def test_first_run_sends_everything_and_saves_state(self):
+        writes = self.run_load(_fake())
+        self.assertEqual(len([q for q in writes if q.startswith(load.UPSERT_VERTEX)]), 3)
+        self.assertEqual(len([q for q in writes if q.startswith(load.UPSERT_EDGE)]), 2)
+        self.assertTrue(any("centrality_" in q for q in writes))
+        self.assertTrue(self.state.exists())
+
+    def test_unchanged_rerun_sends_nothing(self):
+        self.run_load(_fake())
+        self.assertEqual(self.run_load(_fake()), [])
+
+    def test_only_changed_edge_is_sent(self):
+        self.run_load(_fake(), metrics=False)
+        fake = _fake()
+        changed = [dict(EDGES[0], count=10), EDGES[1]]
+        self.run_load(fake, edges=changed, metrics=False)
+        sent = [b for q, b in fake.calls if q.startswith((load.UPSERT_VERTEX, load.UPSERT_EDGE))]
+        self.assertEqual([(b["eid"], b["p_count"]) for b in sent], [(KEEP_CO, 10)])
+
+    def test_state_is_the_latest_file(self):
+        self.run_load(_fake(), metrics=False)
+        self.run_load(_fake(), edges=[dict(EDGES[0], count=10), EDGES[1]], metrics=False)
+        fake = _fake()  # back to the first values: they differ from the last load, so they are sent
+        self.run_load(fake, metrics=False)
+        self.assertEqual([b["eid"] for q, b in fake.calls if q.startswith(load.UPSERT_EDGE)], [KEEP_CO])
+
+    def test_empty_graph_or_full_ignores_state(self):
+        self.run_load(_fake(), metrics=False)
+        self.assertEqual(len(self.run_load(FakeGremlin(), metrics=False)), 5)  # graph has no vertices
+        self.assertEqual(len(self.run_load(_fake(), metrics=False, full=True)), 5)
+
+    def test_dry_run_and_failure_keep_the_old_state(self):
+        self.run_load(_fake(), dry_run=True, metrics=False)
+        self.assertFalse(self.state.exists())
+        self.run_load(_fake(), metrics=False)
+        before = self.state.read_bytes()
+        fake = _fake()
+        fake.fail_on = load.UPSERT_EDGE
+        with self.assertRaises(RuntimeError):
+            self.run_load(fake, edges=[dict(EDGES[0], count=10), EDGES[1]], metrics=False)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_fingerprint_is_stable_and_value_sensitive(self):
+        q = load.edge_query(EDGES[0])
+        self.assertEqual(load.fingerprint(q), load.fingerprint(load.edge_query(dict(EDGES[0]))))
+        self.assertNotEqual(load.fingerprint(q), load.fingerprint(load.edge_query(dict(EDGES[0], lift=1.3))))
 
 
 if __name__ == "__main__":
