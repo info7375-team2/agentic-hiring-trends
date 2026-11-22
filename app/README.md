@@ -21,6 +21,7 @@ Demo run (after each data change): `python -m app.demo [--nosql-database pilot] 
 - **Tests:** the page tests run the pages headless with `streamlit.testing` and fake backends (no network); `tests/test_app_main.py` renders every page through `main.py`.
 - **Until S7:** trend tools read the hand-written sample `tests/fixtures/trends_sample.json` (the answer says so); search and graph tools have no data until S7 and the graph load (the pilot containers were deleted on 2026-11-21), so they return an error or no rows. `app/demo_questions.md` holds the last run on the pilot data.
 - **Any AI skill:** `cat:ai_any` and `cat:ai_any_excl_mlops` are trend-only categories (S6 `aggregate.ai_any_series`, PR #12): `names.resolve_category(..., trends=True)` and `resolve_subject` know them ("any AI skill", "AI without MLOps"), the graph tools do not. The dashboard shows `cat:ai_any` first; the trend sample has hand-written rows for both.
+- **Dashboard months:** month choices run from `aggregate.month_series_start` (2026-01) to the latest complete month, the months S6 writes. The `coverage` column and hollow chart points mark partial periods (docs/design.md section 6): months before the month of `scope.mom_first_seen_cutoff` count postings by posting date, the cutoff month counts only postings first seen after it (from 2026-04-18), and the current year is year to date.
 - **Assumed trend values (S6 must match):** `period_type` `month` (`YYYY-MM`) or `year` (`YYYY`); `segment_type` `all` (`segment_value` `all`), `role_family` or `seniority`.
 
 ## Streamlit app

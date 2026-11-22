@@ -6,6 +6,7 @@ No network: the page test replaces `app.state._backends` with fixture-only Backe
 from __future__ import annotations
 
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -57,18 +58,38 @@ class DashboardDataTest(unittest.TestCase):
     def test_period_options_and_default_range(self) -> None:
         years = dd.period_options(self.settings, "year")
         self.assertEqual(years[0], str(self.settings["agent"]["FIRST_YEAR"]))
-        months = dd.period_options(self.settings, "month")
-        self.assertEqual(len(months), 12 * len(years))
-        since, until = dd.default_range(self.settings, "month")
-        self.assertEqual(since, str(self.settings["scope"]["initial_load"]["start_date"])[:7])
-        self.assertEqual(until, months[-1])
+        today = date(2026, 11, 21)
+        months = dd.period_options(self.settings, "month", today)
+        self.assertEqual(months[0], str(self.settings["aggregate"]["month_series_start"]))  # no 2023-2025 months
+        self.assertEqual(months[-1], "2026-10")  # latest complete month
+        self.assertEqual(len(months), 10)
+        self.assertEqual(dd.default_range(self.settings, "month", today), ("2026-01", "2026-10"))
+        self.assertEqual(dd.period_options(self.settings, "month", date(2027, 6, 1))[-1], "2026-12")  # LAST_YEAR cap
+        self.assertEqual(dd.period_options(self.settings, "month", date(2026, 1, 5)), ["2026-01"])
         self.assertEqual(dd.default_range(self.settings, "year"), (years[0], years[-1]))
         with self.assertRaises(ValueError):
             dd.period_options(self.settings, "week")
 
+    def test_coverage_marks_partial_periods(self) -> None:
+        today = date(2026, 11, 21)
+        self.assertEqual(dd.coverage(self.settings, "2026-03", today), "partial: posting date")
+        self.assertEqual(dd.coverage(self.settings, "2026-04", today), "partial: first seen from 2026-04-18")
+        self.assertEqual(dd.coverage(self.settings, "2026-05", today), dd.COMPLETE)
+        self.assertEqual(dd.coverage(self.settings, "2026", today), "year to date")
+        self.assertEqual(dd.coverage(self.settings, "2025", today), dd.COMPLETE)
+        frame = dd.trends_frame(self.fetch(["skill:mcp"]), self.settings, today)
+        self.assertEqual(set(frame.loc[frame["period"] == "2026-04", "coverage"]),
+                         {"partial: first seen from 2026-04-18"})
+        caption = dd.coverage_caption(frame)
+        self.assertIn("2026-04 (partial: first seen from 2026-04-18)", caption)
+        self.assertNotIn("2026-05", caption)
+        complete = frame[frame["coverage"] == dd.COMPLETE]
+        self.assertIsNone(dd.coverage_caption(complete))
+        self.assertIsNone(dd.coverage_caption(frame.iloc[0:0]))
+
     def test_frame_has_one_row_per_period_and_subject(self) -> None:
         trends = self.fetch(["skill:mcp", "cat:agentic_ai"])
-        frame = dd.trends_frame(trends)
+        frame = dd.trends_frame(trends, self.settings)
         self.assertEqual(list(frame.columns), dd.TABLE_COLUMNS)
         self.assertEqual(len(frame), 14)
         self.assertTrue((frame["ci_low_pct"] <= frame["prevalence_pct"]).all())
@@ -86,7 +107,7 @@ class DashboardDataTest(unittest.TestCase):
         self.assertIsNone(trends[0].error)
         self.assertEqual(dd.empty_subjects(trends), [self.labels["skill:rust"]])
         self.assertIn("No trend documents", trends[0].result.note)
-        self.assertTrue(dd.trends_frame(trends).empty)
+        self.assertTrue(dd.trends_frame(trends, self.settings).empty)
 
     def test_value_error_is_kept_per_subject(self) -> None:
         trends = self.fetch(["bogus", "skill:mcp"])
@@ -111,13 +132,13 @@ class DashboardDataTest(unittest.TestCase):
             self.assertIn("Live trend data", trend.error)
 
     def test_chart_is_a_band_and_a_line(self) -> None:
-        frame = dd.trends_frame(self.fetch(["skill:mcp"]))
+        frame = dd.trends_frame(self.fetch(["skill:mcp"]), self.settings)
         chart = dd.trend_chart(frame, "month")
         self.assertIsInstance(chart, alt.LayerChart)
         spec = chart.to_dict()
         marks = [layer["mark"]["type"] if isinstance(layer["mark"], dict) else layer["mark"]
                  for layer in spec["layer"]]
-        self.assertEqual(marks, ["area", "line"])
+        self.assertEqual(marks, ["area", "line", "point"])
 
 
 class DashboardPageTest(unittest.TestCase):

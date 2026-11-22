@@ -51,7 +51,9 @@ segment = col_segment.selectbox("Segment", dd.segment_options(settings), format_
 
 options = dd.period_options(settings, period_type)
 since, until = st.select_slider("Period range", options=options, value=dd.default_range(settings, period_type),
-                                key=f"range_{period_type}")
+                                key=f"range_{period_type}",
+                                help="Months run from the start of the monthly series to the latest complete "
+                                     "month; partial months are drawn as hollow points.")
 
 if not subjects:
     st.info("Pick at least one skill or category.")
@@ -65,7 +67,7 @@ for trend in trends:
     if trend.error:
         st.error(f"{trend.label}: {trend.error}")
 
-frame = dd.trends_frame(trends)
+frame = dd.trends_frame(trends, settings)
 empty = dd.empty_subjects(trends)
 if empty:
     st.info("No reportable periods for: " + ", ".join(empty) + ". See the evidence below.")
@@ -77,6 +79,9 @@ else:
     st.caption("Line: prevalence_pct. Band: Wilson "
                f"{round(100 * float(settings['thresholds']['confidence_interval']['level']))}% interval. "
                f"Periods under {settings['thresholds']['min_prevalence_denominator']} postings are left out.")
+    partial = dd.coverage_caption(frame)
+    if partial:
+        st.caption(partial)
     st.dataframe(frame, hide_index=True, width="stretch")
 
 st.subheader("Evidence")
