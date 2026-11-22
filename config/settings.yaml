@@ -865,3 +865,4 @@ graph:
   LOUVAIN_SEED: 42           # fixed seed, so communities are the same on every run
   LOUVAIN_RESOLUTION: 1.0    # >1 gives more, smaller communities; <1 fewer, larger ones
   DROP_BATCH: 100            # ids per g.E(...).drop() / g.V(...).drop() query when pruning
+  STATE_FILE: data/graph_state/load_state.parquet  # fingerprints of the last load; unchanged writes are skipped
