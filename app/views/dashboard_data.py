@@ -8,7 +8,7 @@ Python, pandas or altair, so it is unit-tested without a Streamlit runtime.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import altair as alt
@@ -24,7 +24,9 @@ PREFERRED_DEFAULTS = ("cat:ai_any", "cat:agentic_ai", "skill:mcp", "skill:java")
 ALL_SEGMENT = ("all", "all")
 QUERY_FAILED = ("Trend query failed: {error}. If the live trend containers are not loaded yet, "
                 "turn off 'Live trend data' in the sidebar to see the sample.")
-TABLE_COLUMNS = ["subject", "period", "job_count", "total_jobs", "prevalence_pct", "ci_low_pct", "ci_high_pct"]
+TABLE_COLUMNS = ["subject", "period", "coverage", "job_count", "total_jobs", "prevalence_pct", "ci_low_pct",
+                 "ci_high_pct"]
+COMPLETE = "complete"
 
 
 @dataclass
@@ -89,23 +91,74 @@ def _month(value: Any) -> str:
     return str(value)[:7] if not isinstance(value, date) else value.strftime("%Y-%m")
 
 
-def period_options(settings: dict[str, Any], period_type: str) -> list[str]:
-    """Selectable periods: years FIRST_YEAR..LAST_YEAR, or every month of those years."""
+def _add_month(month: str, n: int) -> str:
+    """'YYYY-MM' moved by n months."""
+    total = int(month[:4]) * 12 + int(month[5:7]) - 1 + n
+    return f"{total // 12}-{total % 12 + 1:02d}"
+
+
+def last_complete_month(today: date | None = None) -> str:
+    """The month before today's: S6 writes months up to the latest complete month of the snapshots."""
+    today = today or date.today()
+    return _add_month(_month(today), -1)
+
+
+def period_options(settings: dict[str, Any], period_type: str, today: date | None = None) -> list[str]:
+    """Selectable periods: years FIRST_YEAR..LAST_YEAR, or the months S6 writes.
+
+    Months run from `aggregate.month_series_start` (2026-01) to the latest complete month, capped
+    at December of LAST_YEAR; earlier months have no trend documents.
+    """
     years = vocab.years(settings)
     if period_type == "year":
         return years
     if period_type != "month":
         raise ValueError(f"period_type must be 'month' or 'year', got {period_type!r}")
-    return [f"{y}-{m:02d}" for y in years for m in range(1, 13)]
+    start = _month(settings["aggregate"]["month_series_start"])
+    end = min(last_complete_month(today), f"{years[-1]}-12")
+    options, month = [], start
+    while month <= end:
+        options.append(month)
+        month = _add_month(month, 1)
+    return options or [start]
 
 
-def default_range(settings: dict[str, Any], period_type: str) -> tuple[str, str]:
-    """Default (since, until): all years, or months from the first snapshot month to the last option."""
-    options = period_options(settings, period_type)
-    if period_type == "year":
-        return options[0], options[-1]
-    first = _month(settings["scope"]["initial_load"]["start_date"])
-    return (first if first in options else options[0]), options[-1]
+def default_range(settings: dict[str, Any], period_type: str, today: date | None = None) -> tuple[str, str]:
+    """Default (since, until): every option, partial months included (they are marked)."""
+    options = period_options(settings, period_type, today)
+    return options[0], options[-1]
+
+
+def coverage(settings: dict[str, Any], period: str, today: date | None = None) -> str:
+    """How complete a period is (docs/design.md section 6, month-over-month rule).
+
+    Months before the month of `scope.mom_first_seen_cutoff` count every posting of the month by
+    posting date; the cutoff month counts only postings first seen after the cutoff; the current
+    posting year is year to date.
+    """
+    today = today or date.today()
+    if len(period) == 4:
+        return "year to date" if period == str(today.year) else COMPLETE
+    cutoff = settings["scope"]["mom_first_seen_cutoff"]
+    cutoff = cutoff if isinstance(cutoff, date) else date.fromisoformat(str(cutoff))
+    if period < _month(cutoff):
+        return "partial: posting date"
+    if period == _month(cutoff):
+        return f"partial: first seen from {(cutoff + timedelta(days=1)).isoformat()}"
+    return COMPLETE
+
+
+def coverage_caption(frame: pd.DataFrame) -> str | None:
+    """One sentence naming the partial periods in the frame, or None when there are none."""
+    if frame.empty:
+        return None
+    partial = frame.loc[frame["coverage"] != COMPLETE, ["period", "coverage"]].drop_duplicates().sort_values("period")
+    if partial.empty:
+        return None
+    parts = "; ".join(f"{row.period} ({row.coverage})" for row in partial.itertuples())
+    return (f"Hollow points are partial periods: {parts}. Months before the first-seen cutoff count "
+            "every posting of the month by its posting date; the cutoff month counts only postings first "
+            "seen after it, so its total is lower.")
 
 
 # ---------------------------------------------------------------- tool calls and shaping
@@ -133,9 +186,10 @@ def fetch_trends(skill_container: Any, category_container: Any, settings: dict[s
     return out
 
 
-def trends_frame(trends: list[SubjectTrend]) -> pd.DataFrame:
-    """All rows of the successful calls in one frame, with a `subject` label column."""
-    records = [{"subject": t.label, **row} for t in trends if t.result is not None for row in t.result.rows]
+def trends_frame(trends: list[SubjectTrend], settings: dict[str, Any], today: date | None = None) -> pd.DataFrame:
+    """All rows of the successful calls in one frame, with `subject` label and `coverage` columns."""
+    records = [{"subject": t.label, **row, "coverage": coverage(settings, str(row["period"]), today)}
+               for t in trends if t.result is not None for row in t.result.rows]
     return pd.DataFrame.from_records(records, columns=TABLE_COLUMNS)
 
 
@@ -145,7 +199,7 @@ def empty_subjects(trends: list[SubjectTrend]) -> list[str]:
 
 
 def trend_chart(frame: pd.DataFrame, period_type: str) -> alt.LayerChart:
-    """Prevalence line per subject with its Wilson interval as a shaded band."""
+    """Prevalence line per subject with its Wilson interval as a shaded band; partial periods hollow."""
     title = "Month" if period_type == "month" else "Posting year"
     base = alt.Chart(frame).encode(
         x=alt.X("period:O", title=title, sort="ascending"),
@@ -159,6 +213,12 @@ def trend_chart(frame: pd.DataFrame, period_type: str) -> alt.LayerChart:
                alt.Tooltip("prevalence_pct:Q", title="prevalence %"),
                alt.Tooltip("ci_low_pct:Q", title="CI low %"), alt.Tooltip("ci_high_pct:Q", title="CI high %"),
                alt.Tooltip("job_count:Q", title="postings with subject"),
-               alt.Tooltip("total_jobs:Q", title="postings in period")]
-    line = base.mark_line(point=True).encode(y="prevalence_pct:Q", tooltip=tooltip)
-    return alt.layer(band, line)
+               alt.Tooltip("total_jobs:Q", title="postings in period"),
+               alt.Tooltip("coverage:N")]
+    line = base.mark_line().encode(y="prevalence_pct:Q")
+    points = base.mark_point(size=60, filled=False, strokeWidth=2).encode(
+        y="prevalence_pct:Q",
+        fill=alt.condition(f"datum.coverage == '{COMPLETE}'", alt.Color("subject:N", legend=None), alt.value("white")),
+        tooltip=tooltip,
+    )
+    return alt.layer(band, line, points)
