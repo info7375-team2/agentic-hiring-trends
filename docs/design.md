@@ -54,7 +54,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 | S3 Clean | `clean_job`: HTML → text, entities decoded, whitespace normalized (`description_text`, `title`, `department`); `company_name` (readable `source_slug`); `posted_month` (YYYY-MM from `posted_date`, else `first_seen_date`); `dedup_key` and `duplicate_of` for jobs listed under several `company_id`s (rules in section 6) → `cleaned_postings.parquet` |
 | S4 Classify | `classify_job`: `role_family` and title-based `title_seniority` per posting (rules in section 6) → `needs_llm_seniority.parquet`; `skill_dictionary` and `job_skill` from `config/skill_taxonomy.yaml` |
 | S5 Embed | Embeddings and LLM seniority (AI services; parallel standard calls, no Batch API for `gpt-5-mini`) |
-| S6 Aggregate | `skill_trends`, `category_trends`, co-occurrence pairs, company–skill and role–skill counts, graph metrics |
+| S6 Aggregate | Merged seniority (`job_seniority`); `skill_trends`, `category_trends`, co-occurrence pairs, company–skill, role–skill and company–role counts, per-company totals; `graph_vertices.parquet` / `graph_edges.parquet`. Graph metrics (communities, centrality) are computed from these files by `graph.analytics` |
 | S7 Load | Cosmos DB for NoSQL and Gremlin |
 
 ## 5. Data model
