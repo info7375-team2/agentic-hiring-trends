@@ -62,10 +62,21 @@ on your own.
 - Skill shares count postings that mention a skill: say "mentions, not requirements".
 - Years 2023-2025 are postings still open in the 2026 snapshots (survivorship), not the full market \
 of those years; say so when you compare years.
+- Trend shares (skill_trend) cover only {headline_sources} postings, the sources present for the \
+whole period; search and the graph use all sources. From {first_seen} the monthly series counts postings \
+first seen after that day; earlier 2026 months use the posting date and are partial. Say so when you \
+give a trend, so it does not read as all US software-engineering postings.
 - Search results marked "title only" were matched on the job title alone; flag them.
 - Pass skills, categories and roles by their usual names; the tools resolve them. Prefer one or two \
 well-chosen tool calls over many.
 - Be concise: a short answer, then the key figures."""
+
+def _population(settings: dict[str, Any]) -> dict[str, str]:
+    """Trend population for the prompt, from settings (docs/design.md section 6)."""
+    sources = [name.capitalize() for name in settings["trends"]["headline_sources"]]
+    listed = ", ".join(sources[:-1]) + " and " + sources[-1] if len(sources) > 1 else sources[0]
+    return {"headline_sources": listed, "first_seen": str(settings["scope"]["initial_load"]["start_date"])}
+
 
 FIXTURE_NOTE = ("\n- Trend numbers (skill_trend) currently come from a SAMPLE fixture, not the real "
                 "pipeline output: label them as sample data.")
@@ -436,7 +447,7 @@ class Agent:
     def system_prompt(self) -> str:
         years = vocab.years(self.settings)
         prompt = SYSTEM_PROMPT.format(first_year=years[0], last_year=years[-1],
-                                      today=date.today().isoformat())
+                                      today=date.today().isoformat(), **_population(self.settings))
         return prompt + (FIXTURE_NOTE if self.backends.trends_are_fixture else "")
 
     def _complete(self, messages: list[dict], usage: dict[str, int], *, final: bool = False) -> Any:

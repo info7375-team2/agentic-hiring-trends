@@ -16,6 +16,8 @@ from app.agent import (FIXTURE_NOTE, PERIOD_TYPES, SEGMENT_TYPES, SYSTEM_PROMPT,
 
 SETTINGS = {
     "ai": {"CHAT_MODEL": "gpt-5-mini"},
+    "trends": {"headline_sources": ["greenhouse", "lever", "ashby"]},
+    "scope": {"initial_load": {"start_date": "2026-04-17"}},
     "agent": {"MAX_STEPS": 3, "REASONING_EFFORT": "low", "MAX_COMPLETION_TOKENS": 4000,
               "SEARCH_TOP_K": 10, "SEARCH_MAX_K": 25, "GRAPH_TOP_N": 15, "GRAPH_MAX_N": 25,
               "MODEL_ROW_LIMIT": 7, "FIRST_YEAR": 2024, "LAST_YEAR": 2026},
@@ -196,6 +198,11 @@ class LoopTest(AgentTestCase):
                       "remote filter on your own.", SYSTEM_PROMPT)
         self.assertIn("no results in the loaded data", SYSTEM_PROMPT)
         self.assertIn("Do not retry the same tool for other years unless the question asks", SYSTEM_PROMPT)
+
+    def test_system_prompt_states_trend_population(self):
+        prompt = Agent(SETTINGS, self.backends(FakeOpenAI([]))).system_prompt
+        self.assertIn("cover only Greenhouse, Lever and Ashby postings", prompt)
+        self.assertIn("From 2026-04-17 the monthly series counts postings first seen after that day", prompt)
 
     def test_fixture_flag_in_system_prompt(self):
         client = FakeOpenAI([response(content="a"), response(content="b")])
