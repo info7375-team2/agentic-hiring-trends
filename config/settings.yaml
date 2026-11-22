@@ -170,6 +170,13 @@ clean:
   # Text shorter than this counts as no description (placeholders such as "TBD",
   # "Description here" or the title repeated); same rule as the AI services pilot.
   min_description_chars: 50
+  # One job posted once per location (S6 review, decision 4, 2026-11-21): postings of one
+  # company_id with the same description and the same title after removing a trailing location
+  # ("Software Engineer, Platform - Denver, CO, USA") are one job; all but one get duplicate_of.
+  # The pattern is RE2, case-sensitive (state codes are upper case), applied to the cleaned title.
+  location_copies:
+    title_location_suffix: '\s*[-–,(]\s*[A-Za-z .]+,\s*[A-Z]{2}(,\s*(USA|US|United States))?\)?\s*$'
+    report_companies: 25   # companies listed in the log, most copies first
   # Test and demo postings are left out of clean_job (listed in clean_excluded). Python
   # regular expressions, case-insensitive; description patterns are matched against the
   # first 300 characters of the text. "Software Engineer in Test" and "Test Automation
@@ -849,7 +856,7 @@ aggregate:
   min_uses_job_count: 1
   # Synthetic category_trends subjects cat:ai_any (any AI skill) and cat:ai_any_excl_mlops
   # (any AI skill outside ml_mlops); trend documents only, not graph vertices.
-  ai_any_series: false
+  ai_any_series: true
 
 thresholds:
   # Prevalence is published only when the denominator is at least this many postings;
