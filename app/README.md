@@ -17,7 +17,38 @@ Demo run (after each data change): `python -m app.demo [--nosql-database pilot] 
 - **Until S7:** trend tools read the hand-written sample `tests/fixtures/trends_sample.json` (the answer says so); search and graph tools have no data until S7 and the graph load (the pilot containers were deleted on 2026-11-21), so they return an error or no rows. `app/demo_questions.md` holds the last run on the pilot data.
 - **Assumed trend values (S6 must match):** `period_type` `month` (`YYYY-MM`) or `year` (`YYYY`); `segment_type` `all` (`segment_value` `all`), `role_family` or `seniority`.
 
+## Streamlit app (planned on branch `app/streamlit`)
+
+### Pages
+
+| Page | Reads | Until S6 / S7 (no real data yet) | Needs real data for |
+|---|---|---|---|
+| Trend dashboard | `skill_trend` (`skill_trends`, `category_trends`) | hand-written sample `tests/fixtures/trends_sample.json`, labelled "sample data" | which skills to headline; periods left out under 30 postings |
+| Job search | `hybrid_search` (`jobs`) | a few hand-made job documents in the `jobs` format, plus an empty state | ranking quality; RU per search |
+| Agent chat | `app/agent.py`, with an evidence panel (tool, query, parameters, RU per call) | trend questions on the sample; other tools show "no data loaded yet" | answer quality: re-run `python -m app.demo` |
+| Skill graph | `skills_for_role`, `co_occurring_skills`, `bridge_skills`, `graph/analytics.py` communities | a small hand-made graph, as in `tests/test_graph_analytics.py` | whether the communities tell a real story (2024 vs 2026) |
+
+The pages call the same tool functions as the agent, so real data changes the numbers, not the code.
+
+### Setup
+
+- No account is needed to build or run the app: Streamlit is a Python library (`pip install -r requirements.txt` once `streamlit` is added there).
+- Run: `streamlit run app/main.py`, then open `http://localhost:8501`. The app reads the same `.env` keys as the scripts (`COSMOS_*`, `GREMLIN_*`, `AZURE_OPENAI_*`, `docs/azure.md` section 4).
+
+### Hosting options (decide near the end, once the app works locally)
+
+P2 plans "Local / Streamlit Community Cloud".
+
+| Option | Accounts and setup | Keys | Cost | Notes |
+|---|---|---|---|---|
+| **Local** (default) | none | `.env` on the presenter's laptop | free | Enough for the final demo; the laptop needs network access to Azure |
+| **Streamlit Community Cloud** | sign in with GitHub; the `info7375-team2` org must allow Streamlit's GitHub access, since the repo is private | pasted into the app's Secrets settings, so stored by a third-party service: team decision | free | Gives a public URL; check the free plan's limits for private repos at setup; the app sleeps when idle and wakes on the next visit |
+| **Azure** (App Service or Container Apps) | in `rg-agentic-hiring`; build and deploy steps to add | app settings in Azure, so they stay in our subscription | uses the US$100 student credit; check the free tiers and WebSocket support (Streamlit needs it) before choosing | Most setup; only if a hosted URL is required and keys must stay in Azure |
+
+Decision: pending (Ruoxuan and Sisi).
+
 ## TODO
 
-- [ ] Streamlit pages: dashboard, search, agent with the evidence panel.
+- [ ] Streamlit pages: dashboard, search, agent with the evidence panel, skill graph (branch `app/streamlit`).
+- [ ] Decide hosting (table above).
 - [ ] First run on the real containers after S7; check `tool_choice="none"` on the final call at the step limit.
