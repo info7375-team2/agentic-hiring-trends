@@ -6,6 +6,10 @@ This folder is owned by Ruoxuan Chen.
 |---|---|
 | `agent.py` | AI agent (P2 section 10): `gpt-5-mini` with tool calling over five tools (`hybrid_search`, `skill_trend`, `skills_for_role`, `co_occurring_skills`, `bridge_skills`); every call is kept as evidence (query, parameters, RU) |
 | `demo.py` | Demo question set (15 questions: every tool, multi-tool, limits, name handling) and a runner that writes `demo_questions.md` with an overview table, evidence and answers; the hand-written Findings section between the markers is kept on regenerate |
+| `main.py` | Streamlit entry point (`streamlit run app/main.py`): page menu and the shared "Live trend data" switch |
+| `state.py` | Shared by the pages: settings, Azure clients (built once; only the trend containers change with the "Live trend data" switch), kept page choices and results that survive page switches (`keep` / `kept`), the sample notice and the evidence block (query, parameters, RU) |
+| `pages/` | `dashboard.py` (trends), `search.py` (job search), `chat.py` (agent chat with evidence), `skill_graph.py` (traversals and communities) |
+| `views/` | Pure logic of each page (data shaping, charts, the sample job search), tested without Streamlit |
 | `names.py` | Turns what the model says ("Java", "RAG", "backend") into ids (`skill:java`, `cat:rag_retrieval`, `Backend`) from `config/skill_taxonomy.yaml` |
 
 Command: `python -m app.agent "question" [--nosql-database pilot] [--live-trends]`. Settings: `agent` in `config/settings.yaml`.
@@ -14,25 +18,26 @@ Demo run (after each data change): `python -m app.demo [--nosql-database pilot] 
 
 ## Notes
 
+- **Tests:** the page tests run the pages headless with `streamlit.testing` and fake backends (no network); `tests/test_app_main.py` renders every page through `main.py`.
 - **Until S7:** trend tools read the hand-written sample `tests/fixtures/trends_sample.json` (the answer says so); search and graph tools have no data until S7 and the graph load (the pilot containers were deleted on 2026-11-21), so they return an error or no rows. `app/demo_questions.md` holds the last run on the pilot data.
 - **Assumed trend values (S6 must match):** `period_type` `month` (`YYYY-MM`) or `year` (`YYYY`); `segment_type` `all` (`segment_value` `all`), `role_family` or `seniority`.
 
-## Streamlit app (planned on branch `app/streamlit`)
+## Streamlit app
 
 ### Pages
 
 | Page | Reads | Until S6 / S7 (no real data yet) | Needs real data for |
 |---|---|---|---|
 | Trend dashboard | `skill_trend` (`skill_trends`, `category_trends`) | hand-written sample `tests/fixtures/trends_sample.json`, labelled "sample data" | which skills to headline; periods left out under 30 postings |
-| Job search | `hybrid_search` (`jobs`) | a few hand-made job documents in the `jobs` format, plus an empty state | ranking quality; RU per search |
+| Job search | `hybrid_search` (`jobs`) | 12 hand-written job documents `tests/fixtures/jobs_sample.json` (made-up companies) searched locally with the same filters; switch to the live container in the sidebar | ranking quality; RU per search |
 | Agent chat | `app/agent.py`, with an evidence panel (tool, query, parameters, RU per call) | trend questions on the sample; other tools show "no data loaded yet" | answer quality: re-run `python -m app.demo` |
-| Skill graph | `skills_for_role`, `co_occurring_skills`, `bridge_skills`, `graph/analytics.py` communities | a small hand-made graph, as in `tests/test_graph_analytics.py` | whether the communities tell a real story (2024 vs 2026) |
+| Skill graph | `skills_for_role`, `co_occurring_skills`, `bridge_skills`, `graph/analytics.py` communities | hand-written graph `tests/fixtures/graph_sample.json` (2024 and 2026) for the communities; traversals need the live graph | whether the communities tell a real story (2024 vs 2026) |
 
 The pages call the same tool functions as the agent, so real data changes the numbers, not the code.
 
 ### Setup
 
-- No account is needed to build or run the app: Streamlit is a Python library (`pip install -r requirements.txt` once `streamlit` is added there).
+- No account is needed to build or run the app: Streamlit is a Python library (`pip install -r requirements.txt`).
 - Run: `streamlit run app/main.py`, then open `http://localhost:8501`. The app reads the same `.env` keys as the scripts (`COSMOS_*`, `GREMLIN_*`, `AZURE_OPENAI_*`, `docs/azure.md` section 4).
 
 ### Hosting options (decide near the end, once the app works locally)
@@ -49,6 +54,7 @@ Decision: pending (Ruoxuan and Sisi).
 
 ## TODO
 
-- [ ] Streamlit pages: dashboard, search, agent with the evidence panel, skill graph (branch `app/streamlit`).
+- [x] Streamlit pages: dashboard, search, agent with the evidence panel, skill graph.
+- [ ] Run the pages on the real containers and the graph after S7 and the graph load (live switches in the sidebar).
 - [ ] Decide hosting (table above).
 - [ ] First run on the real containers after S7; check `tool_choice="none"` on the final call at the step limit.

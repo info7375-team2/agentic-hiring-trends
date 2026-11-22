@@ -1,0 +1,1061 @@
+{
+ "_note": "Hand-written sample skill graph for tests and the app before the real graph load; not real numbers. Format: graph_vertices / graph_edges rows of docs/data_contract.md.",
+ "vertices": [
+  {
+   "id": "skill:llm",
+   "label": "Skill",
+   "name": "LLMs",
+   "is_ai_skill": true
+  },
+  {
+   "id": "skill:rag",
+   "label": "Skill",
+   "name": "RAG (retrieval-augmented generation)",
+   "is_ai_skill": true
+  },
+  {
+   "id": "skill:langgraph",
+   "label": "Skill",
+   "name": "LangGraph",
+   "is_ai_skill": true
+  },
+  {
+   "id": "skill:mcp",
+   "label": "Skill",
+   "name": "MCP (Model Context Protocol)",
+   "is_ai_skill": true
+  },
+  {
+   "id": "skill:ai_agents",
+   "label": "Skill",
+   "name": "AI agents",
+   "is_ai_skill": true
+  },
+  {
+   "id": "skill:vector_database",
+   "label": "Skill",
+   "name": "Vector databases / vector search",
+   "is_ai_skill": true
+  },
+  {
+   "id": "skill:java",
+   "label": "Skill",
+   "name": "Java",
+   "is_ai_skill": false
+  },
+  {
+   "id": "skill:spring",
+   "label": "Skill",
+   "name": "Spring / Spring Boot",
+   "is_ai_skill": false
+  },
+  {
+   "id": "skill:kafka",
+   "label": "Skill",
+   "name": "Kafka",
+   "is_ai_skill": false
+  },
+  {
+   "id": "skill:postgresql",
+   "label": "Skill",
+   "name": "PostgreSQL",
+   "is_ai_skill": false
+  },
+  {
+   "id": "skill:python",
+   "label": "Skill",
+   "name": "Python",
+   "is_ai_skill": false
+  },
+  {
+   "id": "skill:docker",
+   "label": "Skill",
+   "name": "Docker",
+   "is_ai_skill": false
+  },
+  {
+   "id": "skill:react",
+   "label": "Skill",
+   "name": "React",
+   "is_ai_skill": false
+  },
+  {
+   "id": "skill:typescript",
+   "label": "Skill",
+   "name": "TypeScript",
+   "is_ai_skill": false
+  },
+  {
+   "id": "cat:agentic_ai",
+   "label": "SkillCategory",
+   "name": "Agentic AI",
+   "is_ai_skill": null
+  },
+  {
+   "id": "cat:cloud_devops",
+   "label": "SkillCategory",
+   "name": "Cloud & DevOps",
+   "is_ai_skill": null
+  },
+  {
+   "id": "cat:data",
+   "label": "SkillCategory",
+   "name": "Data",
+   "is_ai_skill": null
+  },
+  {
+   "id": "cat:frameworks",
+   "label": "SkillCategory",
+   "name": "Frameworks & APIs",
+   "is_ai_skill": null
+  },
+  {
+   "id": "cat:languages",
+   "label": "SkillCategory",
+   "name": "Languages",
+   "is_ai_skill": null
+  },
+  {
+   "id": "cat:llm_genai",
+   "label": "SkillCategory",
+   "name": "LLM & GenAI",
+   "is_ai_skill": null
+  },
+  {
+   "id": "cat:rag_retrieval",
+   "label": "SkillCategory",
+   "name": "RAG & Retrieval",
+   "is_ai_skill": null
+  }
+ ],
+ "edges": [
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:rag",
+   "period": "2024",
+   "count": 18,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:langgraph",
+   "period": "2024",
+   "count": 18,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:mcp",
+   "period": "2024",
+   "count": 18,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:ai_agents",
+   "period": "2024",
+   "count": 18,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:vector_database",
+   "period": "2024",
+   "count": 18,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:langgraph",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:mcp",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:ai_agents",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:vector_database",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:mcp",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:ai_agents",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:vector_database",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:ai_agents",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:vector_database",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:vector_database",
+   "period": "2024",
+   "count": 8,
+   "lift": 3.2
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:spring",
+   "period": "2024",
+   "count": 40,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:kafka",
+   "period": "2024",
+   "count": 40,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:postgresql",
+   "period": "2024",
+   "count": 40,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:python",
+   "period": "2024",
+   "count": 40,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:docker",
+   "period": "2024",
+   "count": 40,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:kafka",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:postgresql",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:python",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:docker",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:kafka",
+   "in_id": "skill:postgresql",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:kafka",
+   "in_id": "skill:python",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:kafka",
+   "in_id": "skill:docker",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:postgresql",
+   "in_id": "skill:python",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:postgresql",
+   "in_id": "skill:docker",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:python",
+   "in_id": "skill:docker",
+   "period": "2024",
+   "count": 20,
+   "lift": 1.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:react",
+   "in_id": "skill:typescript",
+   "period": "2024",
+   "count": 60,
+   "lift": 2.5
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:python",
+   "period": "2024",
+   "count": 3,
+   "lift": 1.1
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:react",
+   "in_id": "skill:java",
+   "period": "2024",
+   "count": 4,
+   "lift": 0.9
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:typescript",
+   "in_id": "skill:python",
+   "period": "2024",
+   "count": 3,
+   "lift": 0.8
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:rag",
+   "period": "2026",
+   "count": 45,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:langgraph",
+   "period": "2026",
+   "count": 45,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:mcp",
+   "period": "2026",
+   "count": 45,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:ai_agents",
+   "period": "2026",
+   "count": 45,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:vector_database",
+   "period": "2026",
+   "count": 45,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:langgraph",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:mcp",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:ai_agents",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:vector_database",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:mcp",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:ai_agents",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:vector_database",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:ai_agents",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:vector_database",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:vector_database",
+   "period": "2026",
+   "count": 25,
+   "lift": 2.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:spring",
+   "period": "2026",
+   "count": 40,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 40,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 40,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 40,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:java",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 40,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:spring",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:kafka",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:kafka",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:kafka",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:postgresql",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:postgresql",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:python",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 22,
+   "lift": 1.7
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:react",
+   "in_id": "skill:typescript",
+   "period": "2026",
+   "count": 70,
+   "lift": 2.4
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:java",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:spring",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 45,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:llm",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:java",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:spring",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 45,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:rag",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:java",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:spring",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 45,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:langgraph",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:java",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:spring",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 45,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:mcp",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:java",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:spring",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 45,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:ai_agents",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:vector_database",
+   "in_id": "skill:java",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:vector_database",
+   "in_id": "skill:spring",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:vector_database",
+   "in_id": "skill:kafka",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:vector_database",
+   "in_id": "skill:postgresql",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:vector_database",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 45,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:vector_database",
+   "in_id": "skill:docker",
+   "period": "2026",
+   "count": 28,
+   "lift": 1.6
+  },
+  {
+   "label": "CO_OCCURS_WITH",
+   "out_id": "skill:react",
+   "in_id": "skill:python",
+   "period": "2026",
+   "count": 5,
+   "lift": 0.9
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:llm",
+   "in_id": "cat:llm_genai",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:rag",
+   "in_id": "cat:rag_retrieval",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:langgraph",
+   "in_id": "cat:agentic_ai",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:mcp",
+   "in_id": "cat:agentic_ai",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:ai_agents",
+   "in_id": "cat:agentic_ai",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:vector_database",
+   "in_id": "cat:rag_retrieval",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:java",
+   "in_id": "cat:languages",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:spring",
+   "in_id": "cat:frameworks",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:kafka",
+   "in_id": "cat:data",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:postgresql",
+   "in_id": "cat:data",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:python",
+   "in_id": "cat:languages",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:docker",
+   "in_id": "cat:cloud_devops",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:react",
+   "in_id": "cat:frameworks",
+   "period": null,
+   "count": null,
+   "lift": null
+  },
+  {
+   "label": "BELONGS_TO",
+   "out_id": "skill:typescript",
+   "in_id": "cat:languages",
+   "period": null,
+   "count": null,
+   "lift": null
+  }
+ ]
+}

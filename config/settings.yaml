@@ -859,6 +859,7 @@ agent:
   MODEL_ROW_LIMIT: 25        # rows per tool result passed to the model (the app shows all)
   REASONING_EFFORT: low
   MAX_COMPLETION_TOKENS: 4000
+  CHAT_HISTORY_MESSAGES: 20         # earlier chat messages sent to the agent as history (Streamlit chat page)
 
 graph:
   # Graph load and NetworkX analytics (graph/load.py, graph/analytics.py; P2 section 10).
