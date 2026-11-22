@@ -72,7 +72,7 @@ def clamp_top_k(top_k: int | None, agent: dict[str, Any]) -> int:
     return max(1, min(int(top_k), int(agent["SEARCH_MAX_K"])))
 
 
-def _validate(value: str | None, allowed: list[str], name: str) -> None:
+def validate_choice(value: str | None, allowed: list[str], name: str) -> None:
     if value is not None and value not in allowed:
         raise ValueError(f"Unknown {name} {value!r}; expected one of {', '.join(allowed)}")
 
@@ -151,8 +151,8 @@ def hybrid_search(container, openai_client, settings: dict, query: str, *, role_
     """
     if not query or not query.strip():
         raise ValueError("query must not be empty")
-    _validate(role_family, role_families(settings), "role_family")
-    _validate(seniority, seniority_levels(), "seniority")
+    validate_choice(role_family, role_families(settings), "role_family")
+    validate_choice(seniority, seniority_levels(), "seniority")
     agent, ai = settings["agent"], settings["ai"]
     k = clamp_top_k(top_k, agent)
     terms = extract_terms(query)

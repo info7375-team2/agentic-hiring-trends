@@ -62,6 +62,17 @@ CATEGORY_ALIASES = {
     "infrastructure": "cloud_devops", "databases": "data", "data engineering": "data",
 }
 
+# Trend-only categories (S6 `aggregate.ai_any_series`, docs/design.md section 5): documents in
+# `category_trends` only, not taxonomy categories or graph vertices, so only trend lookups know them.
+TREND_CATEGORIES = {"ai_any": "Any AI skill", "ai_any_excl_mlops": "Any AI skill excluding ML & MLOps"}
+TREND_CATEGORY_ALIASES = {
+    "any ai": "ai_any", "ai overall": "ai_any", "ai share": "ai_any", "ai skills": "ai_any",
+    "any ai skills": "ai_any", "all ai skills": "ai_any", "ai": "ai_any",
+    "ai without mlops": "ai_any_excl_mlops", "ai excluding mlops": "ai_any_excl_mlops",
+    "ai excl mlops": "ai_any_excl_mlops", "any ai skill without mlops": "ai_any_excl_mlops",
+    "ai without ml": "ai_any_excl_mlops", "ai excluding ml": "ai_any_excl_mlops",
+}
+
 ROLE_ALIASES = {
     "ml": "ML/AI", "ai": "ML/AI", "ml ai": "ML/AI", "machine learning": "ML/AI", "ai ml": "ML/AI",
     "ml engineer": "ML/AI", "ai engineer": "ML/AI", "applied ai": "ML/AI",
@@ -204,8 +215,8 @@ def _skill_index(path: str | None = None) -> _Index:
     return index
 
 
-@lru_cache(maxsize=4)
-def _category_index(path: str | None = None) -> _Index:
+@lru_cache(maxsize=8)
+def _category_index(path: str | None = None, trends: bool = False) -> _Index:
     index = _Index()
     categories = load_taxonomy(path)["categories"]
     for cat in categories:
@@ -215,6 +226,13 @@ def _category_index(path: str | None = None) -> _Index:
     known = {c["id"] for c in categories}
     for alias, cid in CATEGORY_ALIASES.items():
         if cid in known:
+            index.add_derived(alias, cid)
+    if trends:
+        for cid, name in TREND_CATEGORIES.items():
+            index.add_primary(cid, cid)
+            index.add_primary(name, cid)
+            index.labels[name] = cid
+        for alias, cid in TREND_CATEGORY_ALIASES.items():
             index.add_derived(alias, cid)
     return index
 
@@ -252,11 +270,15 @@ def resolve_skill(text: str, taxonomy_path: str | None = None) -> str:
     return SKILL_PREFIX + found
 
 
-def resolve_category(text: str, taxonomy_path: str | None = None) -> str:
-    """Category name, bare id or `cat:` id -> `cat:<id>`, e.g. "RAG" -> "cat:rag_retrieval"."""
+def resolve_category(text: str, taxonomy_path: str | None = None, *, trends: bool = False) -> str:
+    """Category name, bare id or `cat:` id -> `cat:<id>`, e.g. "RAG" -> "cat:rag_retrieval".
+
+    `trends=True` also knows the trend-only categories ("any AI skill" -> "cat:ai_any"), which
+    exist in `category_trends` but not in the graph.
+    """
     if not isinstance(text, str) or not text.strip():
         raise NameResolutionError("A skill category name is required.")
-    index = _category_index(taxonomy_path)
+    index = _category_index(taxonomy_path, trends)
     found = index.lookup(_strip_prefix(text, CATEGORY_PREFIX))
     if found is None:
         raise _fail("skill category", text, index)
@@ -270,8 +292,15 @@ def resolve_subject(text: str, taxonomy_path: str | None = None) -> str:
     `cat:`; the trend tool takes an explicit `subject_type` to avoid guessing.
     """
     if text.strip().lower().startswith(CATEGORY_PREFIX):
-        return resolve_category(text, taxonomy_path)
-    return resolve_skill(text, taxonomy_path)
+        return resolve_category(text, taxonomy_path, trends=True)
+    try:
+        return resolve_skill(text, taxonomy_path)
+    except NameResolutionError:
+        try:  # "any AI skill" is no skill but a trend category
+            return resolve_category(text, taxonomy_path, trends=True)
+        except NameResolutionError:
+            pass
+        raise
 
 
 def resolve_role(text: str) -> str:
