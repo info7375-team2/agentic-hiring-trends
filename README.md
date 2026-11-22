@@ -34,8 +34,9 @@ Run the modules from the project root with the virtual environment active. Each 
 | 2 | S2 merge snapshots | `python -m etl.merge` | `snapshot_job`, `extract_stats`; descriptions from Hugging Face | `stg_job`, `stg_job_description` in `data/staging.duckdb` |
 | 3 | S3 clean | `python -m etl.clean` | `stg_job`, `stg_job_description` | `clean_job_text`, `clean_job`, `clean_excluded` in `data/staging.duckdb`; `data/exchange/cleaned_postings.parquet` |
 | 4 | S4 classify | `python -m etl.classify` | `clean_job`, `config/skill_taxonomy.yaml` | `classify_job`, `skill_category`, `skill_dictionary`, `job_skill` in `data/staging.duckdb`; `data/exchange/needs_llm_seniority.parquet` |
+| 6 | S6 aggregate | `python -m etl.aggregate` | S3 and S4 tables; `data/exchange/llm_seniority.parquet` (S5) | `job_seniority`, `agg_skill_trend`, `agg_category_trend`, `agg_cooccurrence`, `agg_company_skill`, `agg_role_skill`, `agg_company_role`, `agg_company` in `data/staging.duckdb`; `data/exchange/graph_vertices.parquet`, `graph_edges.parquet` |
 
-Later stages (S5 onward) are added here as they are built. Every step is safe to re-run.
+S5 (embeddings and LLM seniority) runs in `ai_services/` (section "AI services (S5)" below); S7 is added here when it is built. Every step is safe to re-run.
 
 ## Run snapshot profiling
 
@@ -88,7 +89,7 @@ python -m etl.clean --rebuild  # convert every description again (after changing
 python -m etl.clean --sample 3 # print 3 converted descriptions per source; writes nothing
 ```
 
-Requires S2 first. Turns each `description_html` into plain text (`clean_job_text`; about 1 minute for the initial load, then only new or changed descriptions), and rebuilds `clean_job`: one row per posting (test and demo postings, and ambiguous titles whose description shows they are not software engineering, are left out and listed in `clean_excluded` with the reason) with cleaned `title` and `department`, `company_name`, `posted_month`, `description_text` and the duplicate flag `duplicate_of`. It logs checks (no HTML tags or entities left, every posting present) and writes `data/exchange/cleaned_postings.parquet` for AI services ([docs/data_contract.md](docs/data_contract.md)). Company display names can be corrected in `clean.company_name_overrides` in `config/settings.yaml`. Rules: [docs/design.md](docs/design.md) section 6.
+Requires S2 first. Turns each `description_html` into plain text (`clean_job_text`; about 1 minute for the initial load, then only new or changed descriptions), and rebuilds `clean_job`: one row per posting (test and demo postings, and ambiguous titles whose description shows they are not software engineering, are left out and listed in `clean_excluded` with the reason) with cleaned `title` and `department`, `company_name`, `posted_month`, `description_text` and the duplicate flag `duplicate_of` with `duplicate_reason` (the same job under another `company_id`, or one job posted once per location). It logs checks (no HTML tags or entities left, every posting present), duplicates per source and the companies with the most location copies, and writes `data/exchange/cleaned_postings.parquet` for AI services ([docs/data_contract.md](docs/data_contract.md)). Company display names can be corrected in `clean.company_name_overrides` in `config/settings.yaml`. Rules: [docs/design.md](docs/design.md) section 6.
 
 ### Manual review samples
 
@@ -117,6 +118,14 @@ python -m etl.review s4 --only skills  # or --only roles
 
 Writes to `data/classify/review/`: `s4_skill_matches.csv` (every AI-skill match in 50 postings with an AI skill, plus a few postings for each word that is often a company or a person, such as Braintrust or Envoy; each row shows the text around the match) and `s4_role_titles.csv` (100 postings per role family). Fill `correct` / `requirement` and `role_ok` / `seniority_ok` with Y / N. Settings: `classify.review` in `config/settings.yaml`.
 
+## Aggregate (S6)
+
+```bash
+python -m etl.aggregate   # about 2 seconds on the initial load
+```
+
+Requires S4 and `data/exchange/llm_seniority.parquet` from S5. Rebuilds the merged seniority (`job_seniority`: title level, else LLM level, else Unknown), the trend rows in the shape of the `skill_trends` / `category_trends` documents, co-occurrence pairs with lift, company–skill, role–skill and company–role counts and per-company totals in `data/staging.duckdb`, and writes `graph_vertices.parquet` / `graph_edges.parquet` for the graph load ([docs/data_contract.md](docs/data_contract.md)). It logs checks and a summary (seniority sources, trend denominators per period, pairs per year). Settings: `aggregate`, `trends` and `thresholds` in `config/settings.yaml`; rules: [docs/design.md](docs/design.md) section 6, "Aggregates (S6)". Postings with a description that the LLM step has not reached yet are Unknown until the next run (the count is logged).
+
 ## Daily update
 
 New snapshots (from 2026-11-01) are added with the same modules, in order:
@@ -126,6 +135,7 @@ python -m etl.extract --start 2026-11-01 --end 2026-11-13   # S1 for the new dat
 python -m etl.merge                                          # S2: rebuild stg_job, read descriptions for the new dates only
 python -m etl.clean                                          # S3: convert the new descriptions, rebuild clean_job
 python -m etl.classify                                       # S4: role family, title seniority and skills
+python -m etl.aggregate                                      # S6: after the LLM seniority step (S5) for the new postings
 ```
 
 A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.

@@ -24,6 +24,12 @@ Rules (docs/design.md sections 4 and 6):
   `company_id` are separate openings and are all kept, so in each key the `company_id` with the
   most postings is kept (ties: has a description, seen first, smallest id) and the postings of
   the other `company_id`s get `duplicate_of` = a kept posting's `job_id`.
+- Location copies: among the postings kept above, postings of one `company_id` with the same
+  description and the same title after removing a trailing location (`clean.location_copies`,
+  e.g. "Software Engineer, Platform - Denver, CO, USA") are one job posted once per location;
+  one is kept (active first, then seen first) and the others get `duplicate_of`.
+  `duplicate_reason` says which rule applied (`other_company` / `location_copy`); the log lists
+  the companies with the most location copies.
 
 Converting about 530 MB of HTML is the slow part (a few minutes), so texts are cached in
 `clean_job_text` and converted again only when the posting's `description_date` changes.
@@ -265,18 +271,53 @@ kept AS (
 ranked AS (
     SELECT k.*, kept.kept_company_id, kept.kept_job_id
     FROM keyed k JOIN kept USING (dedup_key)
+),
+stage1 AS (
+    SELECT
+        job_id, company_id, company_name, source, source_slug,
+        title_clean AS title, department_clean AS department,
+        apply_url, employment_type, locations, location_basis, url_location, remote,
+        posted_at, posted_date, posted_month, updated_at,
+        salary_min, salary_max, salary_currency, salary_period,
+        first_seen_date, last_seen_date, n_snapshots, is_active,
+        description_text, has_description, dedup_key,
+        CASE WHEN company_id <> kept_company_id THEN kept_job_id END AS duplicate_of
+    FROM ranked
+),
+-- One job posted once per location: among the postings kept above, those of one company_id
+-- with the same description and the same title after removing a trailing location are one
+-- job. Keep one (active first, then seen first, then smallest id); the others point to it.
+copies AS (
+    SELECT job_id, company_id, is_active, first_seen_date,
+        md5(concat_ws('|',
+            trim(regexp_replace(lower(regexp_replace(title, getvariable('title_location_suffix'), '')),
+                                '[^a-z0-9]+', ' ', 'g')),
+            description_text
+        )) AS copy_key
+    FROM stage1
+    WHERE duplicate_of IS NULL AND has_description
+),
+copy_kept AS (
+    SELECT company_id, copy_key, arg_min(job_id, (NOT is_active, first_seen_date, job_id)) AS kept_job_id
+    FROM copies GROUP BY ALL HAVING count(*) > 1
+),
+copy_of AS (
+    SELECT c.job_id, k.kept_job_id
+    FROM copies c JOIN copy_kept k USING (company_id, copy_key)
+    WHERE c.job_id <> k.kept_job_id
 )
 SELECT
-    job_id, company_id, company_name, source, source_slug,
-    title_clean AS title, department_clean AS department,
-    apply_url, employment_type, locations, location_basis, url_location, remote,
-    posted_at, posted_date, posted_month, updated_at,
-    salary_min, salary_max, salary_currency, salary_period,
-    first_seen_date, last_seen_date, n_snapshots, is_active,
-    description_text, has_description, dedup_key,
-    CASE WHEN company_id <> kept_company_id THEN kept_job_id END AS duplicate_of
-FROM ranked
-ORDER BY job_id
+    s.* EXCLUDE (duplicate_of),
+    -- A posting repeated under another company_id points to the kept posting of its own
+    -- company_id; when that one is itself a location copy, it points to the copy kept instead.
+    CASE WHEN s.duplicate_of IS NOT NULL THEN coalesce(t.kept_job_id, s.duplicate_of)
+         ELSE c.kept_job_id END AS duplicate_of,
+    CASE WHEN s.duplicate_of IS NOT NULL THEN 'other_company'
+         WHEN c.kept_job_id IS NOT NULL THEN 'location_copy' END AS duplicate_reason
+FROM stage1 s
+LEFT JOIN copy_of c ON c.job_id = s.job_id
+LEFT JOIN copy_of t ON t.job_id = s.duplicate_of
+ORDER BY s.job_id
 """
 
 
@@ -331,6 +372,8 @@ def build_clean_job(con: duckdb.DuckDBPyConnection, cfg: dict) -> int:
     by_description = by_description[~by_description["job_id"].isin(tests["job_id"])]
     excluded = pd.concat([tests, by_description], ignore_index=True)
     con.execute(f"SET VARIABLE min_description_chars = {int(cfg['min_description_chars'])}")
+    suffix = cfg["location_copies"]["title_location_suffix"].replace("'", "''")
+    con.execute(f"SET VARIABLE title_location_suffix = '{suffix}'")
     con.register("excluded_postings", excluded)
     companies = con.execute("SELECT DISTINCT source, source_slug FROM stg_job").fetchall()
     names = pd.DataFrame(
@@ -399,6 +442,9 @@ def check_clean_job(con: duckdb.DuckDBPyConnection) -> bool:
         "every posting has a title, company_name and posted_month": (
             "SELECT count(*) = 0 FROM clean_job WHERE title IS NULL OR company_name IS NULL OR posted_month IS NULL"
         ),
+        "duplicate_reason is set exactly when duplicate_of is": (
+            "SELECT count(*) = 0 FROM clean_job WHERE (duplicate_of IS NULL) <> (duplicate_reason IS NULL)"
+        ),
         "duplicate_of points to a kept posting": """
             SELECT count(*) = 0 FROM clean_job a LEFT JOIN clean_job b ON a.duplicate_of = b.job_id
             WHERE a.duplicate_of IS NOT NULL AND (b.job_id IS NULL OR b.duplicate_of IS NOT NULL)""",
@@ -418,12 +464,37 @@ def clean_report(con: duckdb.DuckDBPyConnection) -> str:
                count(*) FILTER (WHERE has_description) AS with_description,
                round(median(strlen(description_text))) AS median_chars,
                max(strlen(description_text)) AS max_chars,
-               count(*) FILTER (WHERE duplicate_of IS NOT NULL) AS duplicates
+               count(*) FILTER (WHERE duplicate_reason = 'other_company') AS dup_other_company,
+               count(*) FILTER (WHERE duplicate_reason = 'location_copy') AS dup_location_copy
         FROM clean_job GROUP BY ROLLUP (source) ORDER BY source NULLS LAST
         """
     ).df()
     df["source"] = df["source"].fillna("total")
     return df.to_string(index=False)
+
+
+def location_copy_report(con: duckdb.DuckDBPyConnection, top: int) -> str:
+    """Companies with the most location copies, to check for real multiple openings."""
+    df = con.execute(
+        """
+        WITH c AS (
+            SELECT d.company_name, d.duplicate_of, k.title AS kept_title
+            FROM clean_job d JOIN clean_job k ON k.job_id = d.duplicate_of
+            WHERE d.duplicate_reason = 'location_copy')
+        SELECT company_name, count(DISTINCT duplicate_of) AS jobs, count(*) + count(DISTINCT duplicate_of) AS postings,
+               count(*) AS marked, any_value(kept_title) AS example_title
+        FROM c GROUP BY company_name ORDER BY marked DESC, company_name LIMIT ?
+        """,
+        [top],
+    ).df()
+    totals = con.execute(
+        """
+        SELECT count(*) AS marked, count(DISTINCT duplicate_of) AS jobs, count(DISTINCT company_id) AS companies
+        FROM clean_job WHERE duplicate_reason = 'location_copy'
+        """
+    ).fetchone()
+    return (f"Location copies: {totals[0]} postings marked, copies of {totals[1]} jobs at {totals[2]} companies; "
+            f"top {top} companies (postings = jobs + marked copies):\n{df.to_string(index=False)}")
 
 
 def print_samples(con: duckdb.DuckDBPyConnection, per_source: int, chars: int = 700) -> None:
@@ -453,6 +524,7 @@ def run_clean(rebuild: bool) -> None:
     build_clean_job(con, cfg)
     ok = check_clean_job(con)
     logger.info("clean_job by source:\n%s", clean_report(con))
+    logger.info("%s", location_copy_report(con, int(cfg["location_copies"]["report_companies"])))
     export_cleaned_postings(con, project_path(settings["paths"]["exchange_dir"]) / "cleaned_postings.parquet")
     con.close()
     if not ok:

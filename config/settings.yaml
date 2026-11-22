@@ -170,6 +170,13 @@ clean:
   # Text shorter than this counts as no description (placeholders such as "TBD",
   # "Description here" or the title repeated); same rule as the AI services pilot.
   min_description_chars: 50
+  # One job posted once per location (S6 review, decision 4, 2026-11-21): postings of one
+  # company_id with the same description and the same title after removing a trailing location
+  # ("Software Engineer, Platform - Denver, CO, USA") are one job; all but one get duplicate_of.
+  # The pattern is RE2, case-sensitive (state codes are upper case), applied to the cleaned title.
+  location_copies:
+    title_location_suffix: '\s*[-–,(]\s*[A-Za-z .]+,\s*[A-Z]{2}(,\s*(USA|US|United States))?\)?\s*$'
+    report_companies: 25   # companies listed in the log, most copies first
   # Test and demo postings are left out of clean_job (listed in clean_excluded). Python
   # regular expressions, case-insensitive; description patterns are matched against the
   # first 300 characters of the text. "Software Engineer in Test" and "Test Automation
@@ -692,6 +699,10 @@ classify:
   # "Software Engineer, Data (Platform)" titles (S4 review, 2026-11-20).
   # A "Backend Platform / Infrastructure" team is Backend, so that phrase is checked before the
   # Platform words of DevOps/SRE/Platform; a family can appear more than once in this list.
+  # Any other Backend title whose only DevOps/SRE/Platform words are platform / infrastructure /
+  # cloud ("Senior Backend Engineer, Platform", "Senior Cloud/Backend Engineer") is Backend too;
+  # with an operations word (DevOps, SRE, reliability, build, release, Kubernetes) it stays
+  # DevOps/SRE/Platform (S6 decision, 2026-11-21).
   role_family:
     - name: ML/AI
       pattern: '\b(machine learning|ml|mlops|ai|artificial intelligence|llms?|gen ?ai|generative|deep learning|computer vision|nlp|perception|inference|applied (ai|ml)|agents?|agentic)\b|\ba\.i\.|\b(foundation|frontier|language|world|reasoning|diffusion) models?\b|\bmodel (training|development|evaluations?|serving|distillation)\b|\b(pre|post|mid)[- ]?training\b|\bevals?\b'
@@ -699,6 +710,8 @@ classify:
       pattern: '\b(data|analytics|etl|big data|databases?|dbt|spark|warehouse|bi)\b'
     - name: Backend
       pattern: '\bback[- ]?end (platform|infrastructure|infra)\b'
+    - name: Backend
+      pattern: '^(?!.*\b(devops|dev ops|devsecops|sre|site reliability|systems? reliability|reliability|build|release|kubernetes|production engineer)\b)(?=.*\bback[- ]?end\b).*\b(platform|infrastructure|infra|cloud)\b'
     - name: DevOps/SRE/Platform
       pattern: '\b(devops|dev ops|devsecops|sre|site reliability|systems? reliability|reliability|platform|infrastructure|infra|cloud|build|release|kubernetes|production engineer)\b'
     - name: Mobile
@@ -729,15 +742,25 @@ classify:
     # senior, L6 staff, L7 principal; L3 is left to the LLM.
     company_levels:
       - companies: ['workday:netflix/wd108/netflix']
+        # "Engineer 5" or a level code "(L5)"; checked from the top, so a range such as
+        # "L4/L5" or "(L5+L6)" takes its higher level.
         levels:
-          - name: Mid
-            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*4\b']
-          - name: Senior
-            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*5\b']
           - name: Staff+
-            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*[67]\b']
+            patterns:
+              - '\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*[67]\b'
+              - '\bL[67]\b'
+          - name: Senior
+            patterns:
+              - '\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*5\b'
+              - '\bL5\b'
+          - name: Mid
+            patterns:
+              - '\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*4\b'
+              - '\bL4\b'
           - name: null
-            patterns: ['\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*3\b']
+            patterns:
+              - '\b(engineer|developer|scientist|programmer|architect)\s*[-,]?\s*3\b'
+              - '\bL3\b'
     levels:
       - name: Intern
         patterns: ['\b(intern|interns|internship|co-?op)\b']
@@ -820,6 +843,20 @@ trends:
   # Sources present for the whole period; headline trend series use only these
   # (docs/design.md section 6). Search, graph and company views use all sources.
   headline_sources: [greenhouse, lever, ashby]
+
+aggregate:
+  # S6 (etl/aggregate.py; docs/design.md sections 5 and 6). Aggregates cover postings with
+  # duplicate_of NULL whose posting year is first_year or later; older postings are only in `jobs`.
+  first_year: 2023
+  # The month series starts here; months before the month of scope.mom_first_seen_cutoff use
+  # every posting of the month (partial), later months only postings first seen after the cutoff.
+  # It ends with the latest complete month of the snapshots.
+  month_series_start: 2026-01
+  # Company -USES-> Skill edges need at least this many postings of the company per year and skill.
+  min_uses_job_count: 1
+  # Synthetic category_trends subjects cat:ai_any (any AI skill) and cat:ai_any_excl_mlops
+  # (any AI skill outside ml_mlops); trend documents only, not graph vertices.
+  ai_any_series: true
 
 thresholds:
   # Prevalence is published only when the denominator is at least this many postings;

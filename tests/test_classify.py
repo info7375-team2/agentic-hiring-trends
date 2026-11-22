@@ -64,7 +64,18 @@ class RoleFamilyTest(unittest.TestCase):
             "Senior Backend Engineer - Backend Platform": "Backend",
             "Backend Infrastructure Engineer": "Backend",
             "Backend Platform Engineer - AI Operations Platform": "ML/AI",
-            "Senior Backend Engineer, Platform": "DevOps/SRE/Platform",
+            "Senior Backend Engineer, Platform": "Backend",
+            "Senior Backend / Infrastructure Engineer": "Backend",
+            "Senior Cloud/Backend Engineer": "Backend",
+            "Staff Software Engineer, Backend (Communications Platform)": "Backend",
+            "Platform Backend Engineer": "Backend",
+            # An operations word keeps the title in DevOps/SRE/Platform.
+            "DevOps Engineer Backend": "DevOps/SRE/Platform",
+            "Staff Backend Engineer, Reliability": "DevOps/SRE/Platform",
+            "Software Engineer, Backend (Release Engineering)": "DevOps/SRE/Platform",
+            "Backend SRE, Cloud Platform": "DevOps/SRE/Platform",
+            # Without Backend nothing changes.
+            "Senior Software Engineer, Platform": "DevOps/SRE/Platform",
             "Staff Software Engineer, GraphQL": "Backend",
             "Senior Software Engineer, Data Platform": "Data",
         })
@@ -154,11 +165,33 @@ class CompanyLadderTest(unittest.TestCase):
             "Software Engineer 6 - Ads Identity & Privacy": "Staff+",
             "Software Engineer 3- Ink": None,
             "Senior Software Engineer": "Senior",
-            "Software Engineer (L5)": None,
         }
         for title, expected in cases.items():
             with self.subTest(title=title):
                 self.assertEqual(RULES.seniority(title, self.NETFLIX), expected)
+
+    def test_netflix_level_codes(self) -> None:
+        cases = {
+            "Software Engineer (L4) - CKG": "Mid",
+            "Data Engineer (L5)": "Senior",
+            "Software Engineer L5, LLM Compute & Serving Systems": "Senior",
+            "Software Engineer (L6), Platform Security": "Staff+",
+            "Software Engineer L7, Growth Engineering": "Staff+",
+            # A range takes its higher level.
+            "Machine Learning Engineer (L4/L5) - Studio Media Algorithms": "Senior",
+            "Site Reliability Engineer L4/L5 - Live Cloud Platform SRE": "Senior",
+            "Software Engineer (L5+L6) - Cloud Application Platform": "Staff+",
+            "Staff/ Principal Software Engineer (L6/L7): AI Platform Model Serving": "Staff+",
+            "Software Engineer (L3)": None,
+            # Not a level code.
+            "Software Engineer, L2 Networking": None,
+        }
+        for title, expected in cases.items():
+            with self.subTest(title=title):
+                self.assertEqual(RULES.seniority(title, self.NETFLIX), expected)
+
+    def test_level_codes_only_for_netflix(self) -> None:
+        self.assertIsNone(RULES.seniority("Software Engineer (L5)", "greenhouse:x"))
 
     def test_other_companies_use_the_general_rules(self) -> None:
         self.assertEqual(RULES.seniority("Machine Learning Engineer 5 - Ads Measurement", "greenhouse:x"), "Staff+")
