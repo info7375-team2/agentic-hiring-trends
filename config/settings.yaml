@@ -865,6 +865,25 @@ aggregate:
   # (any AI skill outside ml_mlops); trend documents only, not graph vertices.
   ai_any_series: true
 
+load:
+  # S7 (etl/load.py; docs/design.md section 5, docs/azure.md section 5). Database name:
+  # azure.nosql_database. Vector dimensions: ai.EMBED_DIM; full-text paths:
+  # agent.SEARCH_FULLTEXT_FIELDS (the same fields hybrid search scores).
+  # Free tier: at most 1000 RU/s in total. jobs has its own throughput (vector search is not
+  # supported in shared-throughput containers); the others share the database throughput.
+  database_throughput: 600
+  containers:
+    jobs: {partition_key: /company_id, throughput: 400}
+    companies: {partition_key: /id}
+    skills: {partition_key: /id}
+    skill_categories: {partition_key: /id}
+    skill_trends: {partition_key: /skill_id}
+    category_trends: {partition_key: /category_id}
+  vector: {path: /embedding, data_type: float32, distance: cosine, index: diskANN}
+  fulltext_language: en-US
+  # jobs documents are built this many at a time (each carries a 1536-float embedding).
+  batch_size: 500
+
 thresholds:
   # Prevalence is published only when the denominator is at least this many postings;
   # otherwise roll up to a longer period.
