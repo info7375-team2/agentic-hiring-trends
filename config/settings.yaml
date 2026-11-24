@@ -174,8 +174,15 @@ clean:
   # company_id with the same description and the same title after removing a trailing location
   # ("Software Engineer, Platform - Denver, CO, USA") are one job; all but one get duplicate_of.
   # The pattern is RE2, case-sensitive (state codes are upper case), applied to the cleaned title.
+  # {state_codes} is replaced by `filters.us_location.state_codes` (50 states + DC) and
+  # `extra_state_codes`, so "Software Engineer - Lead, AI" or "..., EU" is not a location.
   location_copies:
-    title_location_suffix: '\s*[-–,(]\s*[A-Za-z .]+,\s*[A-Z]{2}(,\s*(USA|US|United States))?\)?\s*$'
+    title_location_suffix: '\s*[-–,(]\s*[A-Za-z .]+,\s*({state_codes})(,\s*(USA|US|United States))?\)?\s*$'
+    extra_state_codes: [PR]   # Puerto Rico (the S1 filter matches it by name instead)
+    # A re-post is a new job (Ruoxuan, PR #15): within one group, sorted by posting date
+    # (posted_date, else first_seen_date), a posting more than window_days after the first
+    # posting of its cluster starts a new cluster; one posting per cluster is kept.
+    window_days: 60
     report_companies: 25   # companies listed in the log, most copies first
   # Test and demo postings are left out of clean_job (listed in clean_excluded). Python
   # regular expressions, case-insensitive; description patterns are matched against the

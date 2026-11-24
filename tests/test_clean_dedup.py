@@ -8,18 +8,21 @@ from datetime import date
 import duckdb
 import pandas as pd
 
-from etl.clean import build_clean_job, normalize_inline
+from etl.clean import build_clean_job, normalize_inline, title_location_suffix
 from etl.common import load_settings
 
-SETTINGS_CLEAN = load_settings()["clean"]
+SETTINGS = load_settings()
+SETTINGS_CLEAN = SETTINGS["clean"]
+STATE_CODES = SETTINGS["filters"]["us_location"]["state_codes"]
 CFG = {
     "min_description_chars": 5,
-    "location_copies": SETTINGS_CLEAN["location_copies"],
+    "location_copies": {**SETTINGS_CLEAN["location_copies"], "window_days": 60},
     "test_posting": {},
     "description_checks": [],
 }
 
 D_SPEECH, D_OTHER, D_LP, D_ACME = "Speechify job text", "Another job text", "Launch Potato text", "Acme job text"
+D_WAVE, D_X = "Wave job text", "Xco job text"
 
 # job_id, source, slug, title, locations, description, first_seen, is_active
 POSTINGS = [
@@ -41,6 +44,16 @@ POSTINGS = [
     ("a1", "greenhouse", "acme", "Backend Engineer", ["New York, NY"], D_ACME, "2026-04-17", False),
     ("a2", "ashby", "acme", "Backend Engineer", ["New York, NY"], D_ACME, "2026-04-19", True),
     ("a3", "greenhouse", "acme", "Backend Engineer", ["New York, NY"], D_ACME, "2026-04-18", True),
+    # 60-day window by posting date: w1 (May 1) and w2 (Jun 30, 60 days later) are one cluster;
+    # w3 (Jul 1, 61 days after w1) starts a new one with w4 (Aug 1). The window counts from the
+    # cluster's first posting (w2 → w3 is one day, but w1 → w3 is 61).
+    ("w1", "ashby", "wave", "Data Engineer - Austin, TX", ["Austin, TX"], D_WAVE, "2026-05-01", False),
+    ("w2", "ashby", "wave", "Data Engineer - Denver, CO", ["Denver, CO"], D_WAVE, "2026-06-30", True),
+    ("w3", "ashby", "wave", "Data Engineer - Boston, MA", ["Boston, MA"], D_WAVE, "2026-07-01", False),
+    ("w4", "ashby", "wave", "Data Engineer - Miami, FL", ["Miami, FL"], D_WAVE, "2026-08-01", True),
+    # Not a US state code: "- Lead, AI" is not a location, so the titles differ and both stay.
+    ("x1", "lever", "xco", "Software Engineer - Lead, AI", ["Austin, TX"], D_X, "2026-05-01", True),
+    ("x2", "lever", "xco", "Software Engineer - Lead, ML", ["Austin, TX"], D_X, "2026-05-01", True),
 ]
 
 
@@ -74,7 +87,7 @@ class DuplicateRulesTest(unittest.TestCase):
         self.addCleanup(self.con.close)
         self.con.create_function("clean_inline", normalize_inline, ["VARCHAR"], "VARCHAR", null_handling="special")
         build_stg(self.con)
-        build_clean_job(self.con, CFG)
+        build_clean_job(self.con, CFG, STATE_CODES)
         self.rows = {r[0]: r[1:] for r in self.con.execute(
             "SELECT job_id, duplicate_of, duplicate_reason FROM clean_job").fetchall()}
 
@@ -103,14 +116,30 @@ class DuplicateRulesTest(unittest.TestCase):
             "WHERE b.duplicate_of IS NOT NULL").fetchone()[0]
         self.assertEqual(bad, 0)
 
+    def test_window_by_posting_date(self) -> None:
+        self.assertEqual(self.rows["w2"], (None, None))               # active in the first cluster
+        self.assertEqual(self.rows["w1"], ("w2", "location_copy"))     # exactly 60 days: same cluster
+        self.assertEqual(self.rows["w4"], (None, None))               # active in the second cluster
+        self.assertEqual(self.rows["w3"], ("w4", "location_copy"))     # 61 days: new cluster
+
+    def test_not_a_state_code_is_kept(self) -> None:
+        self.assertEqual(self.rows["x1"], (None, None))
+        self.assertEqual(self.rows["x2"], (None, None))
+
     def test_title_location_suffix(self) -> None:
-        pattern = CFG["location_copies"]["title_location_suffix"]
+        pattern = title_location_suffix(CFG["location_copies"], STATE_CODES)
         cases = {
             "Software Engineer, Data Infrastructure & Acquisition - Knoxville, TN, USA":
                 "Software Engineer, Data Infrastructure & Acquisition",
             "Senior Engineer (New York, NY)": "Senior Engineer",
+            "Backend Engineer - Washington, DC": "Backend Engineer",
+            "Software Engineer - San Juan, PR": "Software Engineer",
             "Backend Engineer": "Backend Engineer",
             "Software Engineer II": "Software Engineer II",
+            # Two upper-case letters that are not a US state code stay in the title.
+            "Software Engineer - Lead, AI": "Software Engineer - Lead, AI",
+            "Platform Engineer - Remote, EU": "Platform Engineer - Remote, EU",
+            "Data Engineer (Toronto, ON)": "Data Engineer (Toronto, ON)",
         }
         for title, expected in cases.items():
             with self.subTest(title=title):
