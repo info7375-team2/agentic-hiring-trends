@@ -44,7 +44,9 @@ STOPWORDS = frozenset("""
 """.split())
 
 # Projection: never the embedding or the full description.
+# copy_count / copy_locations: the other location copies of a kept job (S7; absent until then).
 PROJECTION = ("c.job_id, c.title, c.company_name, c.role_family, c.seniority, c.locations, c.remote, "
+              "c.copy_count, c.copy_locations, "
               f"c.posted_month, c.apply_url, c.embedding_source, "
               f"SUBSTRING(c.description_text, 0, {SNIPPET_CHARS}) AS description_snippet")
 

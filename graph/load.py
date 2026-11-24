@@ -27,6 +27,14 @@ failure part-way never leaves the graph emptier than before.
   29 RU), so re-sending the whole file daily would cost about 4M RU. The graph ends up the same
   either way. Without a state file, or when the graph has no vertices, everything is sent;
   `--full` forces that (e.g. after the graph was changed by hand).
+- Progress is saved as the run goes: every `graph.STATE_SAVE_EVERY` writes and when a step
+  fails, the state becomes (previous ∩ writes of the current file) ∪ writes sent so far, so a
+  run that stops at 90% resends only the rest.
+- A throttled request (Cosmos status 429 in the Gremlin error's `x-ms-status-code`) is retried
+  up to RETRY_MAX times after the wait Cosmos asks for (`x-ms-retry-after-ms`), with exponential
+  backoff when it gives none.
+- One writer per state file: after the first load only the daily workflow writes the graph
+  (graph/README.md); local runs use `--full` or `--dry-run`.
 
 The daily refresh passes `--prune`; `--prune-vertices` stays a manual step. It keeps the state
 file between runs (otherwise every run is a full load).
@@ -43,12 +51,17 @@ import json
 import logging
 import math
 import os
+import random
+import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from gremlin_python.driver import client, serializer
+from gremlin_python.driver.protocol import GremlinServerError
 from tqdm import tqdm
 
 from etl.common import load_env, load_settings, project_path, setup_logging
@@ -92,11 +105,57 @@ LIST_VERTEX_IDS = "g.V().hasLabel(lbl).id()"
 EdgeGroup = tuple[str, str | None]  # (label, period); period None for edges without one
 
 
-def fetch(gremlin: client.Client, query: str, bindings: dict[str, Any]) -> tuple[list[Any], float]:
-    """Run one query; return its results and request charge in RU."""
-    result_set = gremlin.submit(query, bindings)
-    items = result_set.all().result()
-    return list(items or []), float(result_set.status_attributes.get("x-ms-total-request-charge", 0))
+DEFAULT_STATE_SAVE_EVERY = 5000
+RETRY_MAX = 8               # retries of one throttled (429) request
+RETRY_BASE_SECONDS = 0.5    # backoff when Cosmos gives no x-ms-retry-after-ms: 0.5s, 1s, 2s, ...
+RETRY_CAP_SECONDS = 60.0     # longest single wait, also when Cosmos asks for more
+
+
+def cosmos_status(error: GremlinServerError) -> int | None:
+    """Cosmos status code of a Gremlin error (e.g. 429), from its `x-ms-status-code` attribute."""
+    try:
+        return int((error.status_attributes or {}).get("x-ms-status-code"))
+    except (TypeError, ValueError):
+        return None
+
+
+def retry_after_seconds(error: GremlinServerError) -> float | None:
+    """The wait Cosmos asks for: `x-ms-retry-after-ms` in milliseconds or as a TimeSpan ("00:00:00.0500000")."""
+    value = (error.status_attributes or {}).get("x-ms-retry-after-ms")
+    if value is None:
+        return None
+    match = re.fullmatch(r"(\d+):(\d+):(\d+(?:\.\d+)?)", str(value).strip())
+    if match:
+        hours, minutes, seconds = match.groups()
+        return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    try:
+        return float(value) / 1000
+    except ValueError:
+        return None
+
+
+def retry_wait(error: GremlinServerError, attempt: int) -> float:
+    asked = retry_after_seconds(error)
+    if asked is None:  # exponential backoff with jitter, so parallel workers do not retry together
+        asked = RETRY_BASE_SECONDS * 2 ** attempt * (0.5 + random.random() / 2)
+    return min(asked, RETRY_CAP_SECONDS)
+
+
+def fetch(gremlin: client.Client, query: str, bindings: dict[str, Any],
+          sleep: Any = time.sleep) -> tuple[list[Any], float]:
+    """Run one query; return its results and request charge in RU. Throttled (429) requests are retried."""
+    for attempt in range(RETRY_MAX + 1):
+        try:
+            result_set = gremlin.submit(query, bindings)
+            items = result_set.all().result()
+            return list(items or []), float(result_set.status_attributes.get("x-ms-total-request-charge", 0))
+        except GremlinServerError as error:
+            if cosmos_status(error) != 429 or attempt == RETRY_MAX:
+                raise
+            wait = retry_wait(error, attempt)
+            logger.debug("Throttled (429): retry %d of %d in %.2fs", attempt + 1, RETRY_MAX, wait)
+            sleep(wait)
+    raise AssertionError("unreachable")
 
 
 def submit(gremlin: client.Client, query: str, bindings: dict[str, Any]) -> float:
@@ -140,9 +199,34 @@ def edge_query(row: dict[str, Any]) -> tuple[str, dict]:
     }
 
 
-def run_all(gremlin: client.Client, queries: list[tuple[str, dict]], workers: int, desc: str) -> float:
+def run_all(gremlin: client.Client, queries: list[tuple[str, dict]], workers: int, desc: str,
+            on_done: Any = None) -> float:
+    """Send `queries` in parallel, calling `on_done(query)` after each success; return the total RU.
+
+    The first failure stops the run: queued writes are cancelled and writes already taken by a
+    worker are skipped, so only those in flight finish (`pool.map` queues every write up front).
+    """
+    failed = threading.Event()
+
+    def one(query: tuple[str, dict]) -> float:
+        if failed.is_set():
+            return 0.0
+        try:
+            ru = submit(gremlin, *query)
+        except BaseException:
+            failed.set()
+            raise
+        if on_done is not None:
+            on_done(query)
+        return ru
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        charges = list(tqdm(pool.map(lambda q: submit(gremlin, *q), queries), total=len(queries), desc=desc))
+        try:
+            charges = list(tqdm(pool.map(one, queries), total=len(queries), desc=desc))
+        except BaseException:  # a failed write, or Ctrl+C in the main thread
+            failed.set()
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
     return sum(charges)
 
 
@@ -280,6 +364,30 @@ def previous_state(gremlin: client.Client, state: Path | None, full: bool) -> se
     return previous
 
 
+class Progress:
+    """Load state during a run: fingerprints kept from the last run that the current file still has,
+    plus every write sent so far. Saved every `every` writes and on `save()`, so the file only
+    ever lists writes the graph has."""
+
+    def __init__(self, path: Path, kept: set[str], every: int):
+        self.path, self.done, self.every = path, set(kept), max(1, every)
+        self._lock = threading.Lock()
+        self._unsaved = 0
+
+    def add(self, query: Query) -> None:
+        with self._lock:
+            self.done.add(fingerprint(query))
+            self._unsaved += 1
+            if self._unsaved >= self.every:
+                write_state(self.path, self.done)
+                self._unsaved = 0
+
+    def save(self) -> None:
+        with self._lock:
+            write_state(self.path, self.done)
+            self._unsaved = 0
+
+
 def metric_queries(vertices: list[dict[str, Any]], edges: list[dict[str, Any]],
                    settings: dict[str, Any]) -> list[Query]:
     seed, resolution = analytics.graph_settings(settings)
@@ -297,34 +405,42 @@ def load_records(gremlin: client.Client, vertices: list[dict[str, Any]], edges: 
                  state: Path | None = None, full: bool = False) -> float:
     """Upsert vertices, upsert edges, write Skill metrics, then prune; return the total RU.
 
-    With `state`, writes unchanged since the last successful run are skipped and the state file
-    is replaced after the writes succeed (not on a dry run).
+    With `state`, writes unchanged since the last load are skipped. The state file is saved every
+    `graph.STATE_SAVE_EVERY` writes, when a step fails and at the end (never on a dry run).
     """
     known = {v["id"] for v in vertices}
     dangling = [e for e in edges if e["out_id"] not in known or e["in_id"] not in known]
     if dangling:
         raise ValueError(f"{len(dangling)} edges point to vertices missing from the vertices file")
 
+    graph_settings = settings.get("graph") or {}
     previous = previous_state(gremlin, state, full)
     steps = [("vertices", [vertex_query(v) for v in vertices]), ("edges", [edge_query(e) for e in edges])]
     if metrics:
         steps.append(("skill metrics", metric_queries(vertices, edges, settings)))
-
-    ru, prints = 0.0, set()
-    for desc, queries in steps:
-        todo, step_prints = changed(queries, previous)
-        prints |= step_prints
-        skipped = len(queries) - len(todo)
-        if dry_run:
-            logger.info("Dry run: would send %d of %d %s writes (%d unchanged)", len(todo), len(queries), desc, skipped)
-            continue
-        ru_step = run_all(gremlin, todo, workers, desc)
-        logger.info("Sent %d %s writes (%.0f RU); %d unchanged skipped", len(todo), desc, ru_step, skipped)
-        ru += ru_step
+    planned = [(desc, queries, *changed(queries, previous)) for desc, queries in steps]
+    current = set().union(*(prints for *_, prints in planned))
+    progress = None
     if state is not None and not dry_run:
-        write_state(state, prints)
+        every = int(graph_settings.get("STATE_SAVE_EVERY", DEFAULT_STATE_SAVE_EVERY))
+        progress = Progress(state, previous & current, every)
+
+    ru = 0.0
+    try:
+        for desc, queries, todo, _ in planned:
+            skipped = len(queries) - len(todo)
+            if dry_run:
+                logger.info("Dry run: would send %d of %d %s writes (%d unchanged)",
+                            len(todo), len(queries), desc, skipped)
+                continue
+            ru_step = run_all(gremlin, todo, workers, desc, on_done=progress.add if progress else None)
+            logger.info("Sent %d %s writes (%.0f RU); %d unchanged skipped", len(todo), desc, ru_step, skipped)
+            ru += ru_step
+    finally:
+        if progress is not None:
+            progress.save()
     if prune_edges or prune_vertices or dry_run:
-        batch = int((settings.get("graph") or {}).get("DROP_BATCH", DEFAULT_DROP_BATCH))
+        batch = int(graph_settings.get("DROP_BATCH", DEFAULT_DROP_BATCH))
         ru_p = prune(gremlin, vertices, edges, workers=workers, batch=batch, drop_edges=prune_edges,
                      drop_vertices=prune_vertices, dry_run=dry_run)
         logger.info("Prune step: %.0f RU", ru_p)

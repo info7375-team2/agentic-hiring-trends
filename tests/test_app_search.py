@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from app.views.search_data import (card_caption, keyword_score, load_sample_jobs, remote_value, results_table,
-                                   sample_search, top_k_bounds)
+from app.views.search_data import (card_caption, keyword_score, load_sample_jobs, other_locations, remote_value,
+                                   results_table, sample_search, top_k_bounds)
 from etl.common import load_settings
 
 SETTINGS = load_settings()
@@ -151,6 +151,21 @@ class HelpersTest(unittest.TestCase):
         caption = card_caption(row, 2)
         for part in ("#2", "Example", "A | B", "Not stated", "posted 2026-01", "title only"):
             self.assertIn(part, caption)
+        self.assertNotIn("other location", caption)
+        copies = {**row, "copy_count": 2, "copy_locations": ["A", "C"]}
+        self.assertIn("A | B · +1 other location ·", card_caption(copies, 2))
+
+    def test_location_copies_show_as_other_locations(self):
+        doc = by_id("greenhouse:examplerobotics:1001")
+        self.assertEqual(other_locations(doc), ["New York, NY", "Seattle, WA"])
+        self.assertEqual(other_locations({"locations": ["A"]}), [])
+        rows = sample_search(DOCS, SETTINGS, doc["title"], active_only=False).rows
+        row = next(r for r in rows if r["job_id"] == doc["job_id"])
+        self.assertEqual(row["copy_locations"], ["New York, NY", "Seattle, WA"])  # projected like live
+        table = results_table([row])
+        self.assertEqual(table.loc[0, "Other locations"], "New York, NY | Seattle, WA")
+        no_copies = [r for r in rows if not r.get("copy_locations")]
+        self.assertNotIn("Other locations", results_table(no_copies).columns)
 
 
 class PageSmokeTest(unittest.TestCase):
