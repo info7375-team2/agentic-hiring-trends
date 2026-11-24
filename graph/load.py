@@ -201,15 +201,32 @@ def edge_query(row: dict[str, Any]) -> tuple[str, dict]:
 
 def run_all(gremlin: client.Client, queries: list[tuple[str, dict]], workers: int, desc: str,
             on_done: Any = None) -> float:
-    """Send `queries` in parallel, calling `on_done(query)` after each success; return the total RU."""
+    """Send `queries` in parallel, calling `on_done(query)` after each success; return the total RU.
+
+    The first failure stops the run: queued writes are cancelled and writes already taken by a
+    worker are skipped, so only those in flight finish (`pool.map` queues every write up front).
+    """
+    failed = threading.Event()
+
     def one(query: tuple[str, dict]) -> float:
-        ru = submit(gremlin, *query)
+        if failed.is_set():
+            return 0.0
+        try:
+            ru = submit(gremlin, *query)
+        except BaseException:
+            failed.set()
+            raise
         if on_done is not None:
             on_done(query)
         return ru
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        charges = list(tqdm(pool.map(one, queries), total=len(queries), desc=desc))
+        try:
+            charges = list(tqdm(pool.map(one, queries), total=len(queries), desc=desc))
+        except BaseException:  # a failed write, or Ctrl+C in the main thread
+            failed.set()
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
     return sum(charges)
 
 

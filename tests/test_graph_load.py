@@ -129,6 +129,50 @@ class RetryTest(unittest.TestCase):
         self.assertEqual(gremlin.calls, load.RETRY_MAX + 1)
 
 
+class FailsOnCall(FakeGremlin):
+    """Fails the `n`-th write (1-based); counts every write sent."""
+
+    def __init__(self, n, **kwargs):
+        super().__init__(**kwargs)
+        self.n, self.writes = n, 0
+
+    def submit(self, query, bindings):
+        if query.startswith((load.UPSERT_VERTEX, load.UPSERT_EDGE)):
+            with self._lock:
+                self.writes += 1
+                fail = self.writes == self.n
+            if fail:
+                raise RuntimeError("expired key")
+        return super().submit(query, bindings)
+
+
+class StopOnFailureTest(unittest.TestCase):
+    def test_later_writes_are_never_sent(self):
+        fake = FailsOnCall(2)
+        queries = [load.vertex_query(dict(VERTICES[0], name=f"n{i}")) for i in range(50)]
+        done = []
+        with self.assertRaises(RuntimeError):
+            load.run_all(fake, queries, workers=1, desc="test", on_done=done.append)
+        self.assertEqual(fake.writes, 2)
+        self.assertEqual(done, queries[:1])
+
+    def test_parallel_run_stops_after_the_writes_in_flight(self):
+        fake = FailsOnCall(3)
+        queries = [load.vertex_query(dict(VERTICES[0], name=f"n{i}")) for i in range(500)]
+        with self.assertRaises(RuntimeError):
+            load.run_all(fake, queries, workers=4, desc="test")
+        self.assertLess(fake.writes, 3 + 2 * 4)  # far fewer than 500
+
+    def test_state_holds_only_the_writes_that_succeeded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "load_state.parquet"
+            fake = FailsOnCall(2, vertices={"Skill": ["skill:llm"]})
+            with self.assertRaises(RuntimeError):
+                load.load_records(fake, VERTICES, EDGES, {}, workers=1, metrics=False, state=state)
+            self.assertEqual(load.read_state(state), {load.fingerprint(load.vertex_query(VERTICES[0]))})
+            self.assertFalse(any(q.startswith(load.UPSERT_EDGE) for q, _ in fake.calls))
+
+
 class EdgeGroupsTest(unittest.TestCase):
     def test_groups_by_label_and_period(self):
         groups = load.edge_groups(EDGES)
