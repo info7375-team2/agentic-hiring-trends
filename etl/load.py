@@ -12,6 +12,8 @@ tables) and `data/exchange/embeddings.parquet` (S5):
   are their locations, distinct and sorted, without this posting's own; a copy itself and a
   job without copies get 0 / []. A posting without an embedding yet (S5 has not reached it)
   is skipped and counted, so every written job has an embedding (hybrid search needs one).
+  Embedding values are written with 9 significant digits, enough to recover each float32
+  exactly: about 8 KB (a quarter) less JSON per document than the full decimal expansion.
 - `companies`: `agg_company` (companies with a posting without `duplicate_of`), `id` encoded.
 - `skills` / `skill_categories`: prefixed ids (`skill:x`, `cat:x`), from the taxonomy tables.
   The trend-only subjects `cat:ai_any` / `cat:ai_any_excl_mlops` are not categories.
@@ -44,6 +46,7 @@ from typing import Any
 import os
 
 import duckdb
+import numpy as np
 from azure.cosmos import CosmosClient, PartitionKey
 
 from etl.common import load_env, load_settings, project_path, setup_logging
@@ -102,9 +105,20 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+def embedding_values(values: list[float]) -> list[float]:
+    """float32 values as floats of at most 9 significant digits (each float32 is recovered exactly).
+
+    A float32 widened to a Python float prints its full decimal expansion (-0.0170135498046875);
+    9 digits (-0.0170135498) are enough to round-trip any float32 and make the JSON shorter.
+    """
+    return [float(f"{v:.9g}") for v in np.asarray(values, dtype=np.float32)]
+
+
 def job_document(row: dict[str, Any]) -> dict[str, Any]:
     """A `jobs` document from one row of JOBS_QUERY."""
     doc = {field: _json_value(row.get(field)) for field in JOB_FIELDS if field != "id"}
+    if doc["embedding"] is not None:
+        doc["embedding"] = embedding_values(doc["embedding"])
     doc["locations"] = list(doc["locations"] or [])
     doc["skill_ids"] = list(doc["skill_ids"] or [])
     doc["copy_locations"] = list(doc["copy_locations"] or [])

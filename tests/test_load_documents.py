@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from etl.load import (
-    JOB_FIELDS, container_definitions, iter_job_documents, partition_key_value, policy_differences,
+    JOB_FIELDS, container_definitions, embedding_values, iter_job_documents, partition_key_value, policy_differences,
     setup, small_container_documents,
 )
 from etl.common import load_settings
@@ -157,6 +157,16 @@ class LoadDocumentsTest(unittest.TestCase):
                 self.assertEqual((self.jobs[job_id]["copy_count"], self.jobs[job_id]["copy_locations"]), (0, []))
         self.assertEqual(self.jobs["greenhouse:sp:2"]["duplicate_of"], "greenhouse:sp:1")
         self.assertEqual(self.jobs["ashby:sp:9"]["duplicate_of"], "greenhouse:sp:1")
+
+    def test_embedding_values_round_trip_float32(self) -> None:
+        import json
+        import numpy as np
+        rng = np.random.default_rng(7)
+        values = (rng.standard_normal(1536) * 0.03).astype(np.float32)
+        short = embedding_values(values.tolist())
+        self.assertTrue(np.array_equal(np.asarray(json.loads(json.dumps(short)), dtype=np.float32), values))
+        self.assertLess(len(json.dumps(short)), len(json.dumps(values.tolist())))
+        self.assertEqual(embedding_values([-0.0170135498046875]), [-0.0170135498])
 
     def test_selected_job_ids(self) -> None:
         docs = [d for b in iter_job_documents(self.con, self.embeddings, DIM, 10, [WD_JOB]) for d in b]
