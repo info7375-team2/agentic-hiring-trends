@@ -40,7 +40,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 ## 3. Architecture
 
-- **Local (initial load and development):** Python ETL pipeline (DuckDB + pandas + NetworkX) → DuckDB staging file → cleaned JSON/Parquet → Cosmos DB Emulator for tests → Azure.
+- **Local (initial load and development):** Python ETL pipeline (DuckDB + pandas + NetworkX) → DuckDB staging file → cleaned Parquet → Azure (tested first with a small sample in the real containers: the Cosmos DB Emulator has no full-text search; `docs/azure.md` section 5).
 - **GitHub Actions:** runs the same pipeline daily in incremental mode (newest snapshot → diff against active ids in Cosmos DB → upsert).
 - **Azure:** Cosmos DB for NoSQL (documents + vector + full-text index; free tier), Cosmos DB for Gremlin (skill graph; serverless), Azure OpenAI (embeddings: `text-embedding-3-small`; chat: `gpt-5-mini`, which replaces the planned gpt-4o-mini because new gpt-4o-mini deployments are no longer accepted). Resource names, regions, access and setup rules: `docs/azure.md`.
 - **Consumption:** Streamlit app — trend dashboard, hybrid job search, AI agent that uses SQL, hybrid search and Gremlin traversals.
@@ -55,7 +55,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 | S4 Classify | `classify_job`: `role_family` and title-based `title_seniority` per posting (rules in section 6) → `needs_llm_seniority.parquet`; `skill_dictionary` and `job_skill` from `config/skill_taxonomy.yaml` |
 | S5 Embed | Embeddings and LLM seniority (AI services; parallel standard calls, no Batch API for `gpt-5-mini`) |
 | S6 Aggregate | Merged seniority (`job_seniority`); `skill_trends`, `category_trends`, co-occurrence pairs, company–skill, role–skill and company–role counts, per-company totals; `graph_vertices.parquet` / `graph_edges.parquet`. Graph metrics (communities, centrality) are computed from these files by `graph.analytics` |
-| S7 Load | Cosmos DB for NoSQL and Gremlin |
+| S7 Load | Documents for the six NoSQL containers (section 5), upserted when changed; state files `data/load_state/` mirror Cosmos (`etl/load.py`). The Gremlin load is `graph.load` |
 
 ## 5. Data model
 
@@ -70,7 +70,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 | Container | Partition key | Fields |
 |---|---|---|
 | `companies` | `/id` | id (encoded `company_id`), company_id, source, source_slug, company_name, job_count, ai_job_count |
-| `jobs` | `/company_id` | id (encoded `job_id`), job_id, company_id, company_name, title, role_family, seniority, min_years_experience, source, apply_url, department, locations, remote, employment_type, posted_at, updated_at, posted_month, first_seen_date, last_seen_date, is_active, salary_min, salary_max, salary_currency, salary_period, skill_ids, description_text, embedding, embedding_source, duplicate_of |
+| `jobs` | `/company_id` | id (encoded `job_id`), job_id, company_id, company_name, title, role_family, seniority, min_years_experience, source, apply_url, department, locations, remote, employment_type, posted_at, updated_at, posted_month, first_seen_date, last_seen_date, is_active, salary_min, salary_max, salary_currency, salary_period, skill_ids, description_text, embedding, embedding_source, duplicate_of, copy_count, copy_locations |
 | `skills` | `/id` | id, name, category_id, is_ai_skill |
 | `skill_categories` | `/id` | id, name |
 | `skill_trends` | `/skill_id` | id, skill_id, period, period_type, segment_type, segment_value, job_count, total_jobs, prevalence_pct |
@@ -78,6 +78,12 @@ Condensed from the P2 architecture design document. This file is the reference f
 
 - `jobs.embedding`: float32 vector, length `EMBED_DIM` (planned 1536 with text-embedding-3-small); DiskANN index, cosine. `jobs.embedding_source`: `description`, or `title` for postings without a description (embedded from title, company and department; the app marks them "title only"). Every job gets an embedding: hybrid search never returns documents without one. Full-text indexes on `/description_text` and `/title`; `/embedding/*` excluded from the range index.
 - `jobs.duplicate_of`: the `job_id` of the kept posting when this one is a duplicate (section 6), else null. It is always written, as null when there is no duplicate, so search can filter on `duplicate_of = null`.
+- `jobs.copy_count` / `jobs.copy_locations` (read by search): the number of postings marked `location_copy` whose `duplicate_of` is this posting (not `other_company` duplicates), and their locations, distinct and sorted, without this posting's own. Always written: a job without copies and a copy itself get 0 / [].
+- `jobs.description_text` is null when the posting has no description (the exchange file `cleaned_postings.parquet` uses an empty string); search shows no snippet for it.
+- `jobs` holds every `clean_job` posting of any posting year (older postings are only here, not in the aggregates). A posting is written only once its embedding exists; one without an embedding yet is skipped (and logged) until S5 reaches it.
+- `jobs.last_seen_date` is the last snapshot date **when the document was last written**, not the latest snapshot: it changes every day for every open posting, and rewriting a document costs about as much as writing it (a patch is not cheaper), so a job is rewritten only when it is new, closes (`is_active` false) or another field changes. Use `is_active` for open / closed; `last_seen_date` is exact for closed postings.
+- `jobs.embedding` values are written with 9 significant digits, which recovers each float32 exactly (about 8 KB less JSON per document than the full decimal expansion). Cosmos returns the full expansion of the stored float32 values.
+- Encoded Workday ids contain `%2F`. Point operations by id (read, delete, patch by `id`) put it in the request URL and fail (HTTP 401); readers and writers use queries or transactional batches, which carry the id in the body. Upserts and queries are not affected.
 - **Prefixed ids:** skills, skill categories and roles share one Gremlin id space (category `data` and role `Data` would differ only by case), so every id written to Cosmos or Gremlin for them carries a type prefix: `skill:<skill_id>` (`skills.id`, `jobs.skill_ids`, `skill_trends.skill_id`), `cat:<category_id>` (`skill_categories.id`, `skills.category_id`, `category_trends.category_id`), `role:<role_family>` (Role vertices; e.g. `role:DevOps/SRE/Platform`, then Cosmos-id encoded like any id with `/`). DuckDB tables and `config/skill_taxonomy.yaml` keep the bare ids (`mcp`, `data`); S6 / S7 add the prefix when writing exchange files and documents.
 - Dates are ISO-8601 strings. Trend ids: `{subject_id}|{period}|{period_type}|{segment_type}={segment_value}`, Cosmos-encoded like any id (`role_family=DevOps/SRE/Platform` contains `/`).
 - Trend values (read by the agent's `skill_trend` tool, `ai_services/trends.py`): `period_type` `month` (`period` `YYYY-MM`) or `year` (`YYYY`); `segment_type` `all` (`segment_value` `all`), `role_family` (a role family name) or `seniority` (Intern / Entry / Mid / Senior / Staff+ / Unknown); `prevalence_pct` in percent (0–100). Periods under the 30-posting threshold are not written, or the tool leaves them out. Besides the taxonomy categories, `category_trends` holds two trend-only subjects (`aggregate.ai_any_series`, decided in PR #12): `cat:ai_any` (a posting with a skill in any AI category, the headline AI share) and `cat:ai_any_excl_mlops` (an AI skill outside `ml_mlops`); they are not SkillCategory vertices.

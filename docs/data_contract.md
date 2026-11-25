@@ -17,5 +17,5 @@ Posting files cover the pipeline's population: US software-engineering postings 
 
 - Files are replaced as a whole on each run; consumers must not modify them.
 - A change to columns or types is made in this document first, in a pull request reviewed by both members.
-- Job documents can be loaded before embeddings exist; the `embedding` and `embedding_source` fields are added later with an upsert.
+- Job documents are written with their embedding in one pass; a posting without a row in `embeddings.parquet` is not written to Cosmos until the next run after it gets one.
 - Postings without a description (about 15%, mostly Workday and SmartRecruiters) are embedded from the title, company and department (`embedding_source` = `title`), because Cosmos DB hybrid search never returns documents without an embedding. They are not sent to the LLM seniority step: if the title rules cannot place them, `seniority` is Unknown.
