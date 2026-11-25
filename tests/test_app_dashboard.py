@@ -47,6 +47,21 @@ class DashboardDataTest(unittest.TestCase):
         self.assertEqual(dd.default_subjects(["skill:go", "skill:rust"], ["skill:rust"]), ["skill:rust"])
         self.assertEqual(dd.fixture_subjects(object()), [])
 
+    def test_menu_labels_carry_aliases(self) -> None:
+        menu = dd.menu_labels(self.labels, dd.subject_aliases())
+        self.assertEqual(menu["skill:kubernetes"], "Skill: Kubernetes · k8s")  # typing "k8s" finds it
+        self.assertEqual(menu["cat:rag_retrieval"], "Category: RAG & Retrieval · vector search")  # "rag" already in it
+        self.assertIn("any ai", menu["cat:ai_any"])
+        self.assertNotIn("·", menu["skill:java"])  # no aliases: label unchanged
+        self.assertEqual(set(menu), set(self.labels))
+
+    def test_typed_names_resolve_or_warn(self) -> None:
+        ids, errors = dd.resolve_typed(["skill:java", "k8s", "cat:llm_genai", "RAG", "Kubernetes", "nope xyz"],
+                                       self.labels)
+        self.assertEqual(ids, ["skill:java", "skill:kubernetes", "cat:llm_genai", "skill:rag"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Unknown skill 'nope xyz'", errors[0])
+
     def test_segment_options_use_vocab(self) -> None:
         options = dd.segment_options(self.settings)
         self.assertEqual(options[0], ("all", "all"))
@@ -190,8 +205,12 @@ class DashboardPageTest(unittest.TestCase):
         with mock.patch("app.state._backends", return_value=backends):
             at = AppTest.from_file(str(PAGE), default_timeout=30)
             at.run()
-            at.text_input[0].input("no such skill xyz").run()
+            at.multiselect[0].select("k8s").run()  # a name typed into the menu and committed with Enter
+            self.assertEqual(at.multiselect[0].value[-1], "skill:kubernetes")
+            at.multiselect[0].select("no such skill xyz").run()
             self.assertTrue(at.warning and "Unknown skill" in at.warning[0].value)
+            self.assertNotIn("no such skill xyz", at.multiselect[0].value)
+            self.assertFalse(at.text_input)  # the separate name box is gone
             at.radio[0].set_value("year").run()
         self.assertFalse(at.exception, [e.value for e in at.exception])
         self.assertEqual(len(at.dataframe), 1)
