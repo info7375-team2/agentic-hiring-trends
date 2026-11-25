@@ -60,6 +60,44 @@ def subject_labels(taxonomy: dict[str, Any]) -> dict[str, str]:
     return labels
 
 
+def subject_aliases() -> dict[str, list[str]]:
+    """Subject id -> the aliases `app.names` resolves for it (k8s, genai, any AI, ...)."""
+    aliases: dict[str, list[str]] = {}
+    for table, prefix in ((names.SKILL_ALIASES, names.SKILL_PREFIX), (names.CATEGORY_ALIASES, names.CATEGORY_PREFIX),
+                          (names.TREND_CATEGORY_ALIASES, names.CATEGORY_PREFIX)):
+        for alias, target in table.items():
+            aliases.setdefault(prefix + target, []).append(alias)
+    return aliases
+
+
+def menu_labels(labels: dict[str, str], aliases: dict[str, list[str]]) -> dict[str, str]:
+    """Labels for the subject menu: the display label plus aliases it does not already contain,
+    so typing an alias in the menu ("k8s") finds the subject ("Skill: Kubernetes · k8s")."""
+    menu = {}
+    for subject_id, label in labels.items():
+        extra = [a for a in aliases.get(subject_id, []) if a.lower() not in label.lower()]
+        menu[subject_id] = f"{label} · {', '.join(extra)}" if extra else label
+    return menu
+
+
+def resolve_typed(values: list[str], labels: dict[str, str]) -> tuple[list[str], list[str]]:
+    """Menu values -> (subject ids, error messages). Known ids are kept; text typed into the menu
+    and committed with Enter is resolved like the agent's names (aliases, `cat:` prefix), and an
+    unknown name gives its close matches. Duplicates are dropped, order kept."""
+    ids: list[str] = []
+    errors: list[str] = []
+    for value in values:
+        if value not in labels:
+            try:
+                value = names.resolve_subject(value)
+            except names.NameResolutionError as exc:
+                errors.append(str(exc))
+                continue
+        if value in labels and value not in ids:
+            ids.append(value)
+    return ids, errors
+
+
 def fixture_subjects(container: Any) -> list[str]:
     """Subject ids present in a FixtureContainer's documents (empty for a real container)."""
     documents = getattr(container, "documents", None) or []

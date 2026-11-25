@@ -30,20 +30,31 @@ in_sample = dd.fixture_subjects(backends.skill_trends) if backends.trends_are_fi
 
 # ---------------------------------------------------------------- controls
 
-subjects = st.multiselect("Skills and categories", known, default=dd.default_subjects(known, in_sample),
-                          format_func=lambda s: dd.subject_label(s, labels))
+SUBJECTS_KEY = "dashboard_subjects"
+TYPED_ERRORS_KEY = "dashboard_subject_errors"
+menu = dd.menu_labels(labels, dd.subject_aliases())
+if SUBJECTS_KEY not in st.session_state:
+    st.session_state[SUBJECTS_KEY] = dd.default_subjects(known, in_sample)
+
+
+def _resolve_typed() -> None:
+    """A name typed into the menu and committed with Enter becomes its subject id (or a warning)."""
+    ids, errors = dd.resolve_typed(st.session_state[SUBJECTS_KEY], labels)
+    st.session_state[SUBJECTS_KEY] = ids
+    st.session_state[TYPED_ERRORS_KEY] = errors
+
+
+subjects = st.multiselect("Skills and categories", known, key=SUBJECTS_KEY, format_func=lambda s: menu.get(s, s),
+                          accept_new_options=True, on_change=_resolve_typed,
+                          placeholder="Type a name or alias, e.g. RAG, k8s, any AI",
+                          help="Typing filters by name and alias (k8s finds Kubernetes). A name that is not "
+                               "listed can be added with Enter: it is looked up like the agent's names, and "
+                               "an unknown one shows close matches. Prefix 'cat:' for a category.")
+for message in st.session_state.pop(TYPED_ERRORS_KEY, []):
+    st.warning(message)
+subjects = dd.resolve_typed(subjects, labels)[0]
 if in_sample:
     st.caption("In the sample: " + ", ".join(dd.subject_label(s, labels) for s in in_sample))
-
-extra = st.text_input("Add a skill or category by name", placeholder="e.g. RAG, cat:llm_genai, k8s",
-                      help="Names and aliases resolve through the taxonomy; prefix 'cat:' for a category.")
-if extra.strip():
-    try:
-        resolved = names.resolve_subject(extra)
-        if resolved not in subjects:
-            subjects.append(resolved)
-    except names.NameResolutionError as exc:
-        st.warning(str(exc))
 
 col_period, col_segment = st.columns(2)
 period_type = col_period.radio("Period", ["month", "year"], horizontal=True, format_func=str.capitalize)
