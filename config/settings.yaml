@@ -883,6 +883,19 @@ load:
   fulltext_language: en-US
   # jobs documents are built this many at a time (each carries a 1536-float embedding).
   batch_size: 500
+  workers: 4                # parallel writes; the SDK waits on HTTP 429
+  state_dir: data/load_state   # one state file per container (id, partition key, hash)
+  state_save_every: 500     # save the state every N writes or deletes
+  log_every: 5000           # progress line every N documents built
+  # Fields left out of a document's hash: an open posting's last_seen_date changes every day,
+  # and rewriting ~32,000 jobs daily would cost about 3.2M RU (decision A, S7 plan section 2).
+  hash_exclude:
+    jobs: [last_seen_date]
+  retry:
+    sdk_throttle_retries: 30     # HTTP 429 retries inside the SDK, each after x-ms-retry-after-ms
+    sdk_max_wait_seconds: 120    # longest total wait of those retries
+    attempts: 5                  # then this many tries here, wait_seconds apart
+    wait_seconds: 30
 
 thresholds:
   # Prevalence is published only when the denominator is at least this many postings;
