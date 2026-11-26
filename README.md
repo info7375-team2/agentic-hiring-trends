@@ -140,13 +140,13 @@ Builds the documents of [docs/design.md](docs/design.md) section 5 from `data/st
 
 Other options: `--containers skills,companies` (only these), `--sample-jobs 500` (small containers plus a fixed sample of jobs, no deletes), `--full` (rewrite everything), `--show jobs --id <job_id>` (print one document), `--workers N`.
 
-**First full load.** `jobs` writes are slow: about 3 documents per second at 400 RU/s, limited by the vector index, not by throughput. The full-text indexes add about 300–400 RU to the first write of a job with a description (about 0.06 RU per character), which would make the 74,468 jobs take about 18 hours instead of about 7.5. So the first load runs without them and adds them back at the end; Cosmos then builds them in the background:
+**First full load.** `jobs` writes are slow: about 3 documents per second, limited by the vector index, not by throughput. The full-text indexes add about 300–400 RU to the first write of a job with a description (about 0.06 RU per character), which would make the 74,468 jobs take about 18 hours instead of about 7. So the first load runs without them and adds them back at the end; Cosmos then builds them in the background (initial load, 2026-11-24/25: 7 h 11 min to write, about 71 RU per job, then 4 h 51 min to rebuild the indexes):
 
 ```bash
 python -m etl.load --fulltext-index off   # remove the jobs full-text indexes (policies stay)
-caffeinate -i python -m etl.load          # about 7.5 hours for the initial load; keep the Mac awake
+caffeinate -i python -m etl.load          # about 7 hours for the initial load; keep the Mac awake
 python -m etl.load --fulltext-index on    # add them back
-python -m etl.load --index-status         # repeat until 100%; full-text search works only after that
+python -m etl.load --index-status         # repeat until 100% (about 5 hours); full-text search works only after that
 python -m etl.load --check
 ```
 

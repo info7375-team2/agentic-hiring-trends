@@ -24,8 +24,10 @@ Setup (`--setup`, safe to re-run): database `jobmarket` with shared throughput
 (`load.database_throughput`) and the six containers of `load.containers`. `jobs` gets its own
 throughput and its vector embedding, full-text and indexing policies in the same create call
 (the vector policy cannot be changed later; docs/azure.md section 5). An existing container is
-not changed: its partition key and policies are read back and any difference is an error (the
-fix is to delete and recreate it). Needs COSMOS_ENDPOINT and COSMOS_KEY in `.env`.
+not changed: its partition key, policies and throughput are read back and any difference is an
+error. Throughput can be changed in place and the full-text indexes with `--fulltext-index on`;
+other differences need the container deleted and recreated. Needs COSMOS_ENDPOINT and COSMOS_KEY
+in `.env`.
 
 Writes (safe to re-run, resumable): each container has a state file
 (`load.state_dir`/<container>.parquet: Cosmos `id`, partition key value and a hash of the
@@ -312,6 +314,15 @@ def policy_differences(properties: dict[str, Any], definition: dict[str, Any]) -
     return problems
 
 
+def fix_hint(problem: str) -> str:
+    """How to fix a setup difference: only the partition key and the vector policies need a new container."""
+    if problem.startswith("throughput"):
+        return "change it in place (portal: container → Scale & Settings) or make load.containers in config/settings.yaml match"
+    if problem.startswith("full-text indexes"):
+        return "run python -m etl.load --fulltext-index on"
+    return "delete and recreate the container to change this"
+
+
 def cosmos_client(settings: dict | None = None) -> CosmosClient:
     """Client with the throttling retries of `load.retry` (the SDK waits for x-ms-retry-after-ms)."""
     load_env()
@@ -340,7 +351,7 @@ def setup(settings: dict, client: CosmosClient | None = None) -> bool:
         if definition["throughput"] and throughput != definition["throughput"]:
             problems.append(f"throughput {throughput} RU/s, expected {definition['throughput']}")
         for problem in problems:
-            logger.error("Container %s: %s (delete and recreate it to change this)", name, problem)
+            logger.error("Container %s: %s (%s)", name, problem, fix_hint(problem))
         logger.info("Container %s: partition key %s, throughput %s%s", name, definition["partition_key"],
                     throughput, ", policies checked" if definition["policies"] and not problems else "")
         ok &= not problems
