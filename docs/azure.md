@@ -8,9 +8,10 @@ All resources are in the **Azure for Students** subscription (`adb222db-00d9-4a9
 
 | Resource | Type | Region | Settings | Status |
 |---|---|---|---|---|
-| `cosmos-agentic-hiring-nosql` | Cosmos DB for NoSQL | West US | Provisioned throughput, **free tier on** (1000 RU/s + 25 GB free), total account throughput limited to 1000 RU/s, vector search and full-text search enabled | Account ready; no database yet (section 5) |
-| `cosmos-agentic-hiring-graph` | Cosmos DB for Apache Gremlin | West US | **Serverless** (pay per request; free tier is not available for serverless, and only one free-tier account is allowed per subscription) | Database `jobmarket`, graph `skill_graph`, partition key `/pk` created |
+| `cosmos-agentic-hiring-nosql` | Cosmos DB for NoSQL | West US | Provisioned throughput, **free tier on** (1000 RU/s + 25 GB free), total account throughput limited to 1000 RU/s, vector search and full-text search enabled | Database `jobmarket` with six containers, full load 2026-11-24 (S7, section 5) |
+| `cosmos-agentic-hiring-graph` | Cosmos DB for Apache Gremlin | West US | **Serverless** (pay per request; free tier is not available for serverless, and only one free-tier account is allowed per subscription) | Database `jobmarket`, graph `skill_graph`, partition key `/pk`; full load 2026-11-25 (`graph/README.md`) |
 | `aoai-agentic-hiring` | Azure OpenAI | North Central US | Standard S0 | Deployments below |
+| `stagentichiring` | Storage account (StorageV2) | West US | Standard, LRS, Hot; key access on, anonymous access off, Defender off; soft delete 7 days for blobs and containers | Container `pipeline-state`: state the daily workflow downloads at the start and uploads at the end (below) |
 | `budget-agentic-hiring` | Cost Management budget | — | US$25 per month, alerts at 50 / 80 / 100 % | Active |
 
 Azure OpenAI deployments:
@@ -66,8 +67,10 @@ To find everything:
 | `COSMOS_ENDPOINT`, `COSMOS_KEY` | pipeline, app | `cosmos-agentic-hiring-nosql` → Keys (URI, read-write primary key) |
 | `GREMLIN_ENDPOINT`, `GREMLIN_KEY` | graph, app | `cosmos-agentic-hiring-graph` → Keys (Gremlin endpoint `wss://…:443/`, primary key) |
 | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY` | AI services, agent | `aoai-agentic-hiring` → Keys and Endpoint |
+| `AZURE_STORAGE_CONNECTION_STRING` | daily workflow (pipeline state) | `stagentichiring` → Access keys → key1 connection string |
 
-- Local runs read `.env` (git-ignored; copy `.env.example`). GitHub Actions reads **repository Actions secrets** with the same names (Settings → Secrets and variables → Actions); the Cosmos, Gremlin and Azure OpenAI ones are already added.
+- Local runs read `.env` (git-ignored; copy `.env.example`). GitHub Actions reads **repository Actions secrets** with the same names (Settings → Secrets and variables → Actions); the Cosmos, Gremlin, Azure OpenAI and storage ones are added; `HF_TOKEN` is still to add.
+- **Pipeline state for the daily workflow** (`stagentichiring` / `pipeline-state`, same paths as under `data/`): `staging.duckdb`, `load_state/` (S7), `exchange/` (contract files, incl. the S5 outputs) and `graph_state/` (graph load). Every run downloads them first and uploads them at the end, replacing the old copies (soft delete keeps the previous one for 7 days); one run at a time. Seeded once from the laptops: `exchange/` and `graph_state/` by Ruoxuan (2026-11-25), `staging.duckdb` and `load_state/` by Sisi. After that only the workflow writes the pipeline outputs and the graph.
 - Non-secret names (deployments, databases, API version) live in `config/settings.yaml` under `ai` and `azure`.
 
 ## 5. Who creates what, and in which order
