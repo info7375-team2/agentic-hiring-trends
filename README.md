@@ -165,7 +165,7 @@ python -m etl.aggregate                                      # S6: after the LLM
 python -m etl.load                                           # S7: after the embeddings (S5) for the new postings
 ```
 
-A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
+S5 for the new postings runs between S4 and S6 (`ai_services.seniority`) and before S7 (`ai_services.embeddings`), section "AI services (S5)"; the Gremlin graph is loaded after S6 with `python -m graph.load --prune` (section "Agent and graph load"). A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
 
 ## AI services (S5)
 
@@ -215,14 +215,14 @@ Step 1 replaces `data/staging.duckdb`; skip it if that file holds a full load yo
 ```bash
 # Agent (P2 section 10): five tools over NoSQL and Gremlin; trends read skill_trends / category_trends (S7); --fixture reads the hand-written sample
 python -m app.agent "Which skills are paired with Java now vs 2024?"
-python -m app.demo                     # 15 demo questions → app/demo_questions.md
+python -m app.demo --live-trends      # 15 demo questions on the loaded data → app/demo_questions.md
 
 # One tool at a time
 python -m ai_services.search "java developer" --role Backend
 python -m ai_services.trends skill:mcp --since 2026-04 --fixture
 python -m graph.queries co-occurring skill:java --year 2026
 
-# Real graph load, after S6 writes graph_vertices.parquet / graph_edges.parquet
+# Graph load, after each S6 export of graph_vertices.parquet / graph_edges.parquet (one writer: whoever holds data/graph_state/, see graph/README.md)
 python -m graph.analytics              # communities and centrality per year, local only
 python -m graph.load --dry-run --prune # what would be upserted and dropped
 python -m graph.load --prune           # upsert, write the analytics, drop stale edges

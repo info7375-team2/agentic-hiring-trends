@@ -54,7 +54,9 @@ project tracks; do not substitute a different skill.
 
 Rules:
 - Answer only from tool results; never guess numbers. When a tool returns no rows, say there are \
-"no results in the loaded data"; do not claim the skill, category or role does not exist.
+"no results in the loaded data"; do not claim the skill, category or role does not exist. When a \
+tool note says periods were left out or have no data (too few postings), name those periods and give \
+that reason.
 - Use only the filters the question asks for; do not add a role family, seniority or remote filter \
 on your own.
 - Do not retry the same tool for other years unless the question asks about those years.

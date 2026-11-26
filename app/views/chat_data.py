@@ -14,6 +14,16 @@ from typing import Any
 from ai_services.tool_result import ToolResult
 from app.demo import QUESTIONS
 
+# Sidebar groups of the example questions, by what each part of the project answers:
+# (heading, one-line caption, question ids of app.demo.QUESTIONS in display order).
+EXAMPLE_GROUPS = [
+    ("Find jobs", "Search postings by meaning, with filters", ["Q1", "Q2"]),
+    ("Skill trends", "How often postings mention a skill, over time", ["Q3", "Q4", "Q5", "Q15"]),
+    ("Skill graph", "Which skills go together, by role and year", ["Q6", "Q7", "Q8"]),
+    ("Combined", "Several tools in one answer", ["Q9", "Q10"]),
+    ("Limits", "Questions the data cannot answer, so the agent says so", ["Q11", "Q12", "Q13", "Q14"]),
+]
+
 USAGE_LABELS = [("prompt_tokens", "prompt"), ("completion_tokens", "completion"),
                 ("reasoning_tokens", "reasoning"), ("total_tokens", "total")]
 
@@ -33,6 +43,13 @@ class Turn:
 def example_questions() -> list[dict[str, str]]:
     """Sidebar examples: id and question text from the demo set (`app.demo.QUESTIONS`)."""
     return [{"id": q["id"], "question": q["question"]} for q in QUESTIONS]
+
+
+def example_groups() -> list[dict[str, Any]]:
+    """Example questions grouped for the sidebar: heading, caption and questions (id, text)."""
+    by_id = {q["id"]: q for q in example_questions()}
+    return [{"title": title, "caption": caption, "questions": [by_id[i] for i in ids]}
+            for title, caption, ids in EXAMPLE_GROUPS]
 
 
 def history_limit(settings: dict[str, Any]) -> int:

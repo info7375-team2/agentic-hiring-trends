@@ -47,7 +47,7 @@ class SampleGraphTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.vertices, cls.edges = graph_data.load_sample_graph()
-        cls.metrics = graph_data.compute_metrics(cls.vertices, cls.edges, SETTINGS)
+        cls.metrics = graph_data.compute_metrics(cls.vertices, cls.edges, graph_data.sample_settings(SETTINGS))
         cls.names = graph_data.skill_names(cls.vertices)
 
     def test_fixture_is_labelled_and_follows_contract(self):
@@ -134,6 +134,12 @@ class GraphPageTest(unittest.TestCase):
         self.at.sidebar.radio(key="graph_mode").set_value("Live graph").run()
         return self.at
 
+    def test_sample_keeps_its_own_resolution(self):
+        settings = graph_data.sample_settings(SETTINGS)
+        self.assertEqual(settings["graph"]["LOUVAIN_RESOLUTION"], graph_data.SAMPLE_RESOLUTION)
+        self.assertEqual(settings["graph"]["LOUVAIN_SEED"], SETTINGS["graph"]["LOUVAIN_SEED"])
+        self.assertIsNot(settings["graph"], SETTINGS["graph"])  # the shared settings are not changed
+
     def test_sample_mode_renders_without_backends(self):
         with mock.patch("app.state._backends", side_effect=AssertionError("no backends in sample mode")):
             self.at.run()
@@ -163,11 +169,24 @@ class GraphPageTest(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertEqual(gremlin.calls[0][1]["rid"], "role:Backend")
         self.assertEqual(len(at.get("vega_lite_chart")), 2)  # bar chart + sample network
-        at.text_input[0].set_value("no such skill xyz")
+        at.selectbox(key="co_skill").set_value("skill:python")
         at.button[1].click().run()  # co-occurring skills
         self.assertFalse(at.exception)
-        self.assertTrue(any("Unknown skill" in e.value for e in at.error))
-        self.assertEqual(len(gremlin.calls), 1)
+        self.assertEqual(gremlin.calls[1][1]["sid"], "skill:python")
+
+    def test_menus_list_aliases(self):
+        """Typing into the menu filters on these labels. AppTest cannot type a new option, so text
+        typed and committed with Enter (resolved on Run by app.names) is covered by the names tests."""
+        gremlin = FakeGremlin([])
+        at = self._live({"gremlin": gremlin})
+        menu = at.selectbox(key="co_skill")
+        self.assertEqual(menu.value, "skill:java")
+        self.assertIn("Kubernetes · k8s", menu.options)  # typing "k8s" filters to it
+        self.assertNotIn("Any AI skill", at.selectbox(key="bridge_category").options)
+        menu.set_value("skill:kubernetes")
+        at.button[1].click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(gremlin.calls[-1][1]["sid"], "skill:kubernetes")
 
     def test_new_exchange_export_refreshes_the_cache(self):
         import os

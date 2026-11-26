@@ -6,6 +6,7 @@
 - Tables and altair charts for the three Gremlin tools of `graph.queries` and for the
   communities of `graph.analytics`.
 - A co-occurrence network drawing: networkx spring_layout positions rendered with altair.
+- Menus for the skill and category inputs, with aliases in the labels so typing "k8s" finds Kubernetes.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ import networkx as nx
 import pandas as pd
 
 from ai_services.tool_result import ToolResult
+from app import names
+from app.views import dashboard_data
 from etl.common import PROJECT_ROOT, project_path
 from graph import analytics
 
@@ -27,6 +30,7 @@ VERTICES_FILE = "graph_vertices.parquet"
 EDGES_FILE = "graph_edges.parquet"
 NO_DATA = ("No data loaded yet: the graph returned no rows for this query. "
            "The skill graph is filled by the graph load (`python -m graph.load`).")
+SAMPLE_RESOLUTION = 1.0  # the hand-made sample shows its 2024 split and 2026 merge at this resolution
 DEFAULT_MAX_EDGES = 300  # strongest co-occurrence pairs drawn in the network chart
 
 # Value column and axis title of each tool's bar chart.
@@ -64,6 +68,25 @@ def skill_names(vertices: pd.DataFrame) -> dict[str, str]:
     """Skill id -> display name (the id itself when the name is missing)."""
     skills = vertices[vertices["label"] == "Skill"]
     return {i: (n if isinstance(n, str) and n else i) for i, n in zip(skills["id"], skills["name"])}
+
+
+def name_menu(kind: str) -> dict[str, str]:
+    """Id -> menu label for the graph's skills (`kind="skill"`) or categories (`"category"`), sorted
+    by name. Labels carry the aliases `app.names` resolves ("Kubernetes · k8s"), so the menu's
+    type-to-filter finds them. Trend-only categories ("Any AI skill") have no graph vertex and are
+    left out."""
+    prefix, title = {"skill": (names.SKILL_PREFIX, "Skill: "), "category": (names.CATEGORY_PREFIX, "Category: ")}[kind]
+    labels = {sid: label.removeprefix(title)
+              for sid, label in dashboard_data.subject_labels(names.load_taxonomy()).items()
+              if sid.startswith(prefix) and sid.removeprefix(prefix) not in names.TREND_CATEGORIES}
+    menu = dashboard_data.menu_labels(labels, dashboard_data.subject_aliases())
+    return dict(sorted(menu.items(), key=lambda item: item[1].lower()))
+
+
+def sample_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Settings for the sample graph: `SAMPLE_RESOLUTION` instead of the real graph's, which would
+    split the 15-skill sample into one-skill communities."""
+    return {**settings, "graph": {**(settings.get("graph") or {}), "LOUVAIN_RESOLUTION": SAMPLE_RESOLUTION}}
 
 
 def compute_metrics(vertices: pd.DataFrame, edges: pd.DataFrame, settings: dict[str, Any]) -> pd.DataFrame:

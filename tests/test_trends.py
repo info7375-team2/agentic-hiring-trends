@@ -111,6 +111,29 @@ class SkillTrendTest(unittest.TestCase):
         self.assertEqual([r["period"] for r in result.rows], ["2024", "2025"])
         self.assertIn("1 period(s) left out with fewer than 30 postings: 2023", result.note)
 
+    def test_requested_years_without_documents_are_noted(self):
+        """S6 does not write cells under the threshold, so 2023-2024 Entry have no document at all."""
+        items = [item("2025", 39, 196), item("2026", 388, 1914)]
+        result = skill_trend(FakeContainer(), FakeContainer(items), SETTINGS, "cat:agentic_ai", period_type="year",
+                             since="2023", until="2026", segment_type="seniority", segment_value="Entry")
+        self.assertIn("No data for 2023, 2024: fewer than 30 postings", result.note)
+        self.assertIn("(not zero)", result.note)
+        no_since = skill_trend(FakeContainer(), FakeContainer(items), {**SETTINGS, "agent": {"FIRST_YEAR": 2023}},
+                               "cat:agentic_ai", period_type="year",
+                               segment_type="seniority", segment_value="Entry")
+        self.assertIn("No data for 2023, 2024", no_since.note)  # from agent.FIRST_YEAR
+
+    def test_missing_periods(self):
+        from ai_services.trends import missing_periods
+        self.assertEqual(missing_periods(["2025", "2026"], "year", "2023"), ["2023", "2024"])
+        self.assertEqual(missing_periods(["2025", "2026"], "year", None), [])
+        self.assertEqual(missing_periods(["2025", "2026"], "year", None, first_year="2023"), ["2023", "2024"])
+        self.assertEqual(missing_periods(["2024", "2026"], "year", None), ["2025"])
+        # months: only gaps inside the series, not before its start or after the latest month
+        self.assertEqual(missing_periods(["2026-01", "2026-03"], "month", "2025-06"), ["2026-02"])
+        self.assertEqual(missing_periods(["2025-11", "2026-02"], "month", None), ["2025-12", "2026-01"])
+        self.assertEqual(missing_periods([], "year", "2023"), [])
+
     def test_all_periods_too_small(self):
         result = skill_trend(FakeContainer([item("2023", 1, 10)]), FakeContainer(), SETTINGS, "skill:java",
                              period_type="year")

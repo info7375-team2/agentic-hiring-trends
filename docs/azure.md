@@ -8,9 +8,10 @@ All resources are in the **Azure for Students** subscription (`adb222db-00d9-4a9
 
 | Resource | Type | Region | Settings | Status |
 |---|---|---|---|---|
-| `cosmos-agentic-hiring-nosql` | Cosmos DB for NoSQL | West US | Provisioned throughput, **free tier on** (1000 RU/s + 25 GB free), total account throughput limited to 1000 RU/s, vector search and full-text search enabled | Account ready; no database yet (section 5) |
-| `cosmos-agentic-hiring-graph` | Cosmos DB for Apache Gremlin | West US | **Serverless** (pay per request; free tier is not available for serverless, and only one free-tier account is allowed per subscription) | Database `jobmarket`, graph `skill_graph`, partition key `/pk` created |
+| `cosmos-agentic-hiring-nosql` | Cosmos DB for NoSQL | West US | Provisioned throughput, **free tier on** (1000 RU/s + 25 GB free), total account throughput limited to 1000 RU/s, vector search and full-text search enabled | Database `jobmarket` with six containers, full load 2026-11-24 (S7, section 5) |
+| `cosmos-agentic-hiring-graph` | Cosmos DB for Apache Gremlin | West US | **Serverless** (pay per request; free tier is not available for serverless, and only one free-tier account is allowed per subscription) | Database `jobmarket`, graph `skill_graph`, partition key `/pk`; full load 2026-11-25 (`graph/README.md`) |
 | `aoai-agentic-hiring` | Azure OpenAI | North Central US | Standard S0 | Deployments below |
+| `stagentichiring` | Storage account (StorageV2) | West US | Standard, LRS, Hot; key access on, anonymous access off, Defender off; soft delete 7 days for blobs and containers | Container `pipeline-state`: state the daily workflow downloads at the start and uploads at the end (below) |
 | `budget-agentic-hiring` | Cost Management budget | — | US$25 per month, alerts at 50 / 80 / 100 % | Active |
 
 Azure OpenAI deployments:
@@ -66,8 +67,10 @@ To find everything:
 | `COSMOS_ENDPOINT`, `COSMOS_KEY` | pipeline, app | `cosmos-agentic-hiring-nosql` → Keys (URI, read-write primary key) |
 | `GREMLIN_ENDPOINT`, `GREMLIN_KEY` | graph, app | `cosmos-agentic-hiring-graph` → Keys (Gremlin endpoint `wss://…:443/`, primary key) |
 | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY` | AI services, agent | `aoai-agentic-hiring` → Keys and Endpoint |
+| `AZURE_STORAGE_CONNECTION_STRING` | daily workflow (pipeline state) | `stagentichiring` → Access keys → key1 connection string |
 
-- Local runs read `.env` (git-ignored; copy `.env.example`). GitHub Actions reads **repository Actions secrets** with the same names (Settings → Secrets and variables → Actions); the Cosmos, Gremlin and Azure OpenAI ones are already added.
+- Local runs read `.env` (git-ignored; copy `.env.example`). GitHub Actions reads **repository Actions secrets** with the same names (Settings → Secrets and variables → Actions); the Cosmos, Gremlin, Azure OpenAI and storage ones are added; `HF_TOKEN` is still to add.
+- **Pipeline state for the daily workflow** (`stagentichiring` / `pipeline-state`, same paths as under `data/`): `staging.duckdb`, `load_state/` (S7), `exchange/` (contract files, incl. the S5 outputs) and `graph_state/` (graph load). Every run downloads them first and uploads them at the end, replacing the old copies (soft delete keeps the previous one for 7 days); one run at a time. Seeded once from the laptops: `exchange/` and `graph_state/` by Ruoxuan (2026-11-25), `staging.duckdb` and `load_state/` by Sisi. After that only the workflow writes the pipeline outputs and the graph.
 - Non-secret names (deployments, databases, API version) live in `config/settings.yaml` under `ai` and `azure`.
 
 ## 5. Who creates what, and in which order
@@ -93,16 +96,16 @@ Order of the data flow:
 
 Containers and their partition keys are in `docs/design.md` section 5. Points that matter on Azure:
 
-- **Stay within 1000 RU/s in total, or the account stops being free.** The account limit is set to 1000 RU/s, so a create that goes over is rejected instead of billed. Suggested split:
-  - `jobs`: **dedicated 400 RU/s** (largest container; vector and full-text indexes; most writes).
-  - database `jobmarket`: **shared 600 RU/s** for `companies`, `skills`, `skill_categories`, `skill_trends`, `category_trends` (created without their own throughput).
+- **Stay within 1000 RU/s in total, or the account stops being free.** The account limit is set to 1000 RU/s, so a create that goes over is rejected instead of billed. Split (changed 2026-11-25 after the S7 load):
+  - `jobs`: **dedicated 600 RU/s** (was 400; largest container; vector and full-text indexes). On the full data a hybrid search costs about 200–370 RU (Ruoxuan, 4 queries) to 600–1,700 RU (Sisi, 14 queries), so 400 RU/s throttled back-to-back searches (HTTP 429) in one agent turn. Writes are capped by the diskANN insert at about 3 jobs/s, so the extra RU/s helps searches, not loads.
+  - database `jobmarket`: **shared 400 RU/s** (was 600) for `companies`, `skills`, `skill_categories`, `skill_trends`, `category_trends` (created without their own throughput). Their reads cost a few RU; the daily trend writes run up to 1.5× slower, which is fine for the unattended workflow.
   - This also avoids depending on vector indexes in a shared-throughput container, which earlier versions of Cosmos DB did not support.
 - **`jobs` must be created with its vector embedding policy, full-text policy and indexing policy in the same create call.** The vector embedding policy cannot be changed later; a mistake means deleting and recreating the container. Settings: `/embedding`, float32, 1536 dimensions, cosine, `diskANN` index; full-text paths `/description_text` and `/title` (`en-US`) with a full-text index on each (title keywords matter for postings without a description: the pilot found "Java /J2EE Developer" at rank 6 with `/title`, 8–10 without; `agent.SEARCH_FULLTEXT_FIELDS`); `/embedding/*` excluded from the range index (`docs/design.md` section 5).
 - `create_database_if_not_exists` / `create_container_if_not_exists` with the account key work on this account (no policy blocks them). Azure adds diskANN defaults to the vector index (product quantization 96 bytes, `indexingSearchListSize` 100).
 - The full-text indexes can be removed and added back later with `replace_container` (the full-text and vector policies stay); Cosmos rebuilds them in the background. The vector embedding policy itself cannot be changed.
 - **Write cost (measured 2026-11-24, one document at a time):** the first write of a job with a description costs about 370–485 RU, mostly for the full-text index (about 0.06 RU per character); without the full-text indexes about 70–130 RU. A rewrite costs about 100–115 RU and a patch the same, so a daily `last_seen_date` update of every open posting is not affordable (`docs/design.md` section 5). Deleting a job with a description costs about as much as its first write (the full-text index again).
 - **Write speed:** `jobs` takes about 3 documents per second whatever the concurrency (the diskANN insert, one physical partition), about 210 RU/s at 400 RU/s provisioned. The initial load (74,468 jobs) therefore runs with the full-text indexes removed: about 7.5 hours, instead of about 18 hours with them; the indexes are then added back and rebuilt in the background (`README.md`, "Load (S7)"). Daily runs write only new and changed postings and keep the indexes.
-- A hybrid search query costs about 110–150 RU (500-document sample).
+- A hybrid search query costs about 110–150 RU on the 500-document sample and about 200–1,700 RU on the full data (74,468 jobs), which is why `jobs` has 600 RU/s (split above).
 - Point operations by id fail for encoded Workday ids (HTTP 401, the `%2F` in the URL); use queries or transactional batches (`docs/design.md` section 5).
 
 ## 6. Verified

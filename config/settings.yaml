@@ -871,9 +871,9 @@ load:
   # agent.SEARCH_FULLTEXT_FIELDS (the same fields hybrid search scores).
   # Free tier: at most 1000 RU/s in total. jobs has its own throughput (vector search is not
   # supported in shared-throughput containers); the others share the database throughput.
-  database_throughput: 600
+  database_throughput: 400
   containers:
-    jobs: {partition_key: /company_id, throughput: 400}
+    jobs: {partition_key: /company_id, throughput: 600}
     companies: {partition_key: /id}
     skills: {partition_key: /id}
     skill_categories: {partition_key: /id}
@@ -940,7 +940,11 @@ agent:
 graph:
   # Graph load and NetworkX analytics (graph/load.py, graph/analytics.py; P2 section 10).
   LOUVAIN_SEED: 42           # fixed seed, so communities are the same on every run
-  LOUVAIN_RESOLUTION: 1.0    # >1 gives more, smaller communities; <1 fewer, larger ones
+  # Louvain resolution: >1 gives more, smaller communities; <1 fewer, larger ones. On the real
+  # graph (2026-11-25): 1.0 merged the 2025-26 AI skills into one Python community and put Claude
+  # Code with Java; 1.3 separates AI agents and AI coding tools; 1.6 splits 2026 into 19 groups.
+  # The app's hand-made sample graph keeps 1.0 (app.views.graph_data.SAMPLE_RESOLUTION).
+  LOUVAIN_RESOLUTION: 1.3
   DROP_BATCH: 100            # ids per g.E(...).drop() / g.V(...).drop() query when pruning
   STATE_FILE: data/graph_state/load_state.parquet  # fingerprints of the last load; unchanged writes are skipped
   STATE_SAVE_EVERY: 5000     # save the load state every N writes, so a failed run resends only the rest

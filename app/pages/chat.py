@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from app.state import get_backends, get_settings, sample_banner, show_tool_result
-from app.views.chat_data import Turn, ask_agent, example_questions, summary_caption
+from app.views.chat_data import Turn, ask_agent, example_groups, summary_caption
 
 TURNS_KEY = "chat_turns"
 PENDING_KEY = "chat_pending_question"
@@ -16,12 +16,15 @@ def _turns() -> list[Turn]:
 
 
 def _sidebar(configured: bool) -> None:
-    """Example questions (disabled without Azure OpenAI, like the chat input) and Clear chat."""
+    """Example questions in groups (disabled without Azure OpenAI, like the chat input) and Clear chat."""
     st.sidebar.subheader("Example questions")
-    for item in example_questions():
-        if st.sidebar.button(item["question"], key=f"example_{item['id']}", width="stretch",
-                             disabled=not configured):
-            st.session_state[PENDING_KEY] = item["question"]
+    for group in example_groups():
+        st.sidebar.markdown(f"**{group['title']}**")
+        st.sidebar.caption(group["caption"])
+        for item in group["questions"]:
+            if st.sidebar.button(item["question"], key=f"example_{item['id']}", width="stretch",
+                                 disabled=not configured):
+                st.session_state[PENDING_KEY] = item["question"]
     if st.sidebar.button("Clear chat", key="clear_chat", type="primary"):
         st.session_state[TURNS_KEY] = []
         st.session_state.pop(PENDING_KEY, None)
