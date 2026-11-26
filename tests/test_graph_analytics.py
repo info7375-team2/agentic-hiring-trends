@@ -88,6 +88,29 @@ class SkillMetricsTest(unittest.TestCase):
         again = analytics.skill_metrics(_vertices(), _edges(), seed=7)
         pd.testing.assert_frame_equal(self.metrics, again)
 
+    def test_same_communities_under_any_hash_seed(self):
+        """Louvain must not depend on set order, which changes with PYTHONHASHSEED per process.
+
+        A ring of equal pairs has many equally good splits, and most skills are unpaired (as in
+        the real years), the case where a NetworkX subgraph view iterates its nodes in set order.
+        """
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        script = (
+            "import pandas as pd; from graph import analytics\n"
+            "ids = [f'skill:s{i:02d}' for i in range(40)]\n"
+            "v = pd.DataFrame({'id': ids, 'label': 'Skill', 'name': ids, 'is_ai_skill': False})\n"
+            "e = pd.DataFrame([{'label': 'CO_OCCURS_WITH', 'out_id': ids[i], 'in_id': ids[(i + 1) % 16],\n"
+            "                   'period': '2026', 'count': 5, 'lift': 1.0} for i in range(16)])\n"
+            "print(analytics.skill_metrics(v, e, seed=7).to_json())\n")
+        root = Path(__file__).resolve().parents[1]
+        outputs = {subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True, text=True, check=True,
+                                  env={**os.environ, "PYTHONHASHSEED": str(seed)}).stdout
+                   for seed in range(6)}
+        self.assertEqual(len(outputs), 1)
+
 
 class CompareTest(unittest.TestCase):
     @classmethod

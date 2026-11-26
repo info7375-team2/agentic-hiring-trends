@@ -11,7 +11,7 @@ from unittest import mock
 from ai_services.tool_result import ToolResult
 from app.agent import AgentAnswer, Backends
 from app.demo import QUESTIONS
-from app.views.chat_data import (Turn, answer_turn, ask_agent, error_turn, example_questions,
+from app.views.chat_data import (Turn, answer_turn, ask_agent, error_turn, example_groups, example_questions,
                                  history_for_agent, history_limit, summary_caption, total_ru)
 
 SETTINGS = {"agent": {"CHAT_HISTORY_MESSAGES": 20}}
@@ -53,6 +53,12 @@ class ChatDataTest(unittest.TestCase):
         examples = example_questions()
         self.assertEqual([e["id"] for e in examples], [q["id"] for q in QUESTIONS])
         self.assertEqual(examples[0]["question"], QUESTIONS[0]["question"])
+
+    def test_every_example_is_in_exactly_one_group(self):
+        grouped = [q["id"] for g in example_groups() for q in g["questions"]]
+        self.assertCountEqual(grouped, [q["id"] for q in QUESTIONS])
+        self.assertEqual(len(grouped), len(set(grouped)))
+        self.assertTrue(all(g["title"] and g["caption"] for g in example_groups()))
 
     def test_history_is_plain_text_pairs(self):
         turns = [Turn("user", "q1"), answer_turn(ANSWER), Turn("user", "q2"), Turn("assistant", "a2")]

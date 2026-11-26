@@ -286,7 +286,7 @@ class SetupTest(unittest.TestCase):
         for name, d in self.defs.items():
             with self.subTest(container=name):
                 self.assertEqual(bool(d["policies"]), name == "jobs")
-                self.assertEqual(d["throughput"], 400 if name == "jobs" else None)
+                self.assertEqual(d["throughput"], 600 if name == "jobs" else None)
 
     def test_throughput_over_free_tier(self) -> None:
         self.settings["load"]["database_throughput"] = 700
@@ -294,13 +294,13 @@ class SetupTest(unittest.TestCase):
             container_definitions(self.settings)
 
     def test_setup_creates_everything(self) -> None:
-        db = FakeDatabase(600)
+        db = FakeDatabase(400)
         client = FakeClient(db)
         self.assertTrue(setup(self.settings, client))
-        self.assertEqual(client.created, [("jobmarket", 600)])
+        self.assertEqual(client.created, [("jobmarket", 400)])
         calls = {c["id"]: c for c in db.calls}
         self.assertEqual(set(calls), set(self.defs))
-        self.assertEqual(calls["jobs"]["offer_throughput"], 400)
+        self.assertEqual(calls["jobs"]["offer_throughput"], 600)
         self.assertIn("vector_embedding_policy", calls["jobs"])
         self.assertNotIn("offer_throughput", calls["companies"])
         self.assertNotIn("vector_embedding_policy", calls["skill_trends"])

@@ -84,12 +84,12 @@ class PageSwitchTest(unittest.TestCase):
                 mock.patch("app.state._backends", return_value=Backends(gremlin=object())):
             at = self.at.switch_page("pages/skill_graph.py").run()
             at.sidebar.radio(key="graph_mode").set_value("Live graph").run()
-            at.text_input(key="co_skill").set_value("Python")
+            at.selectbox(key="co_skill").set_value("skill:python")
             at.selectbox(key="co_year").set_value("2024")
             at.button[1].click().run()
             at = self.away_and_back("pages/skill_graph.py")
         self.assertEqual(at.sidebar.radio(key="graph_mode").value, "Live graph")
-        self.assertEqual(at.text_input(key="co_skill").value, "Python")
+        self.assertEqual(at.selectbox(key="co_skill").value, "skill:python")
         self.assertEqual(at.selectbox(key="co_year").value, "2024")
         self.assertTrue(any("co_occurring_skills" in e.label for e in at.expander))
 

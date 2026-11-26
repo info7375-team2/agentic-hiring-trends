@@ -71,7 +71,12 @@ def period_graph(skill_ids: list[str], edges: pd.DataFrame, period: str) -> nx.G
 def _communities(graph: nx.Graph, centrality: dict[str, float], strength: dict[str, float],
                  seed: int, resolution: float) -> dict[str, str]:
     """Skill id -> community label (its most central member's id); isolated skills are left out."""
-    connected = graph.subgraph([n for n in graph if graph.degree(n) > 0])
+    # A plain graph built in sorted order, not `graph.subgraph(...)`: a subgraph view iterates its
+    # nodes in set order, which changes with each process's hash seed, and Louvain shuffles that
+    # order with `seed`, so the same seed gave different communities in different runs.
+    connected = nx.Graph()
+    connected.add_nodes_from(sorted(n for n in graph if graph.degree(n) > 0))
+    connected.add_edges_from(sorted(graph.edges(data=True)))
     if connected.number_of_edges() == 0:
         return {}
     groups = nx.community.louvain_communities(connected, weight="count", resolution=resolution, seed=seed)

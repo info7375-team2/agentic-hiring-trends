@@ -39,12 +39,33 @@ def _index(options: list[Any], value: Any, default: int = 0) -> int:
     return options.index(value) if value in options else default
 
 
+NAME_HELP = ("Type to filter; aliases work too, e.g. 'k8s'. A name that is not in the list "
+             "is matched when you press Run.")
+
+
+def _name_menu(container: Any, label: str, kind: str, tab: str, name: str, default: str, key: str) -> str:
+    """Skill or category menu with type-to-filter on names and aliases (`graph_data.name_menu`).
+
+    Returns an id, or text typed and committed with Enter, which the tab resolves on Run (so an
+    unknown name shows its close matches). The last submitted value is selected again.
+    """
+    menu = graph_data.name_menu(kind)
+    resolve = resolve_skill if kind == "skill" else resolve_category
+    try:
+        chosen = resolve(_last(tab, name, default))
+    except NameResolutionError:
+        chosen = resolve(default)
+    options = list(menu)
+    return container.selectbox(label, options, index=_index(options, chosen), key=key,
+                               format_func=lambda sid: menu.get(sid, sid), accept_new_options=True, help=NAME_HELP)
+
+
 # ---------------------------------------------------------------- data (cached)
 
 @st.cache_data(show_spinner=False)
 def _sample_graph() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     vertices, edges = graph_data.load_sample_graph()
-    return vertices, edges, graph_data.compute_metrics(vertices, edges, get_settings())
+    return vertices, edges, graph_data.compute_metrics(vertices, edges, graph_data.sample_settings(get_settings()))
 
 
 @st.cache_data(show_spinner="Computing communities ...")
@@ -137,8 +158,7 @@ def _role_tab(gremlin: Any, settings: dict[str, Any]) -> None:
 def _co_tab(gremlin: Any, settings: dict[str, Any]) -> None:
     st.caption("Skill –CO_OCCURS_WITH– Skill: skills that appear in the same postings, by lift.")
     with st.form("graph_co"):
-        skill = st.text_input("Skill", value=_last("co", "skill", "Java"), key="co_skill",
-                              help="Name, alias or id, e.g. 'k8s' or 'skill:mcp'.")
+        skill = _name_menu(st, "Skill", "skill", "co", "skill", "Java", "co_skill")
         year, top_n = _year_and_top_n(settings, "co")
         if st.form_submit_button("Run"):
             keep(_inputs_key("co"), {"skill": skill, "year": year, "top_n": top_n})
@@ -151,9 +171,8 @@ def _bridge_tab(gremlin: Any, settings: dict[str, Any]) -> None:
     st.caption("Skill → X → category: skills X that connect a skill to a category in two co-occurrence hops.")
     with st.form("graph_bridge"):
         left, right = st.columns(2)
-        skill = left.text_input("From skill", value=_last("bridge", "skill", "React"), key="bridge_skill")
-        category = right.text_input("To category", value=_last("bridge", "category", "RAG"), key="bridge_category",
-                                    help="e.g. 'Agentic AI', 'cat:rag_retrieval'.")
+        skill = _name_menu(left, "From skill", "skill", "bridge", "skill", "React", "bridge_skill")
+        category = _name_menu(right, "To category", "category", "bridge", "category", "RAG", "bridge_category")
         year, top_n = _year_and_top_n(settings, "bridge")
         if st.form_submit_button("Run"):
             keep(_inputs_key("bridge"), {"skill": skill, "category": category, "year": year, "top_n": top_n})

@@ -72,10 +72,14 @@ def subject_aliases() -> dict[str, list[str]]:
 
 def menu_labels(labels: dict[str, str], aliases: dict[str, list[str]]) -> dict[str, str]:
     """Labels for the subject menu: the display label plus aliases it does not already contain,
-    so typing an alias in the menu ("k8s") finds the subject ("Skill: Kubernetes · k8s")."""
+    so typing an alias in the menu ("k8s") finds the subject ("Skill: Kubernetes · k8s").
+    "&" and "and" count as the same, so "cloud and devops" is not repeated."""
+    def plain(text: str) -> str:
+        return text.lower().replace("&", "and")
+
     menu = {}
     for subject_id, label in labels.items():
-        extra = [a for a in aliases.get(subject_id, []) if a.lower() not in label.lower()]
+        extra = [a for a in aliases.get(subject_id, []) if plain(a) not in plain(label)]
         menu[subject_id] = f"{label} · {', '.join(extra)}" if extra else label
     return menu
 
