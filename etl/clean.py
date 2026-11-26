@@ -26,8 +26,11 @@ Rules (docs/design.md sections 4 and 6):
   the other `company_id`s get `duplicate_of` = a kept posting's `job_id`.
 - Location copies: among the postings kept above, postings of one `company_id` with the same
   description and the same title after removing a trailing location (`clean.location_copies`,
-  e.g. "Software Engineer, Platform - Denver, CO, USA") are one job posted once per location;
-  one is kept (active first, then seen first) and the others get `duplicate_of`.
+  e.g. "Software Engineer, Platform - Denver, CO, USA"; a US state code must end it) are one
+  job posted once per location, unless they were posted far apart: sorted by posting date, a
+  posting more than `window_days` (60) after the first posting of its cluster starts a new
+  cluster (a re-post is new demand). In each cluster one posting is kept (active first, then
+  seen first) and the others get `duplicate_of`.
   `duplicate_reason` says which rule applied (`other_company` / `location_copy`); the log lists
   the companies with the most location copies.
 
@@ -226,7 +229,7 @@ def sync_text_cache(con: duckdb.DuckDBPyConnection, rebuild: bool, workers: int,
 
 
 CLEAN_JOB_QUERY = r"""
-WITH base AS (
+WITH RECURSIVE base AS (
     SELECT
         j.*,
         j.source || ':' || j.source_slug AS company_id,
@@ -286,9 +289,11 @@ stage1 AS (
 ),
 -- One job posted once per location: among the postings kept above, those of one company_id
 -- with the same description and the same title after removing a trailing location are one
--- job. Keep one (active first, then seen first, then smallest id); the others point to it.
+-- job, unless posted far apart (see `window_walk`). Keep one per cluster (active first, then seen
+-- first, then smallest id); the others point to it.
 copies AS (
     SELECT job_id, company_id, is_active, first_seen_date,
+        coalesce(posted_date, first_seen_date) AS window_date,
         md5(concat_ws('|',
             trim(regexp_replace(lower(regexp_replace(title, getvariable('title_location_suffix'), '')),
                                 '[^a-z0-9]+', ' ', 'g')),
@@ -297,13 +302,36 @@ copies AS (
     FROM stage1
     WHERE duplicate_of IS NULL AND has_description
 ),
+ordered AS (
+    SELECT *, row_number() OVER (PARTITION BY company_id, copy_key ORDER BY window_date, job_id) AS rn
+    FROM copies
+    QUALIFY count(*) OVER (PARTITION BY company_id, copy_key) > 1
+),
+-- Walk each group in posting-date order: a posting more than window_days after the first
+-- posting of the current cluster starts a new cluster.
+window_walk AS (
+    SELECT company_id, copy_key, rn, job_id, window_date AS cluster_start, 1 AS cluster
+    FROM ordered WHERE rn = 1
+    UNION ALL
+    SELECT o.company_id, o.copy_key, o.rn, o.job_id,
+        CASE WHEN o.window_date - w.cluster_start > getvariable('copy_window_days')
+             THEN o.window_date ELSE w.cluster_start END,
+        CASE WHEN o.window_date - w.cluster_start > getvariable('copy_window_days')
+             THEN w.cluster + 1 ELSE w.cluster END
+    FROM window_walk w
+    JOIN ordered o ON o.company_id = w.company_id AND o.copy_key = w.copy_key AND o.rn = w.rn + 1
+),
+clustered AS (
+    SELECT o.*, w.cluster FROM ordered o JOIN window_walk w USING (company_id, copy_key, rn)
+),
 copy_kept AS (
-    SELECT company_id, copy_key, arg_min(job_id, (NOT is_active, first_seen_date, job_id)) AS kept_job_id
-    FROM copies GROUP BY ALL HAVING count(*) > 1
+    SELECT company_id, copy_key, cluster,
+           arg_min(job_id, (NOT is_active, first_seen_date, job_id)) AS kept_job_id
+    FROM clustered GROUP BY ALL HAVING count(*) > 1
 ),
 copy_of AS (
     SELECT c.job_id, k.kept_job_id
-    FROM copies c JOIN copy_kept k USING (company_id, copy_key)
+    FROM clustered c JOIN copy_kept k USING (company_id, copy_key, cluster)
     WHERE c.job_id <> k.kept_job_id
 )
 SELECT
@@ -364,16 +392,26 @@ def find_by_description(con: duckdb.DuckDBPyConnection, checks: list[dict]) -> p
     return pd.DataFrame(found, columns=["job_id", "reason"])
 
 
-def build_clean_job(con: duckdb.DuckDBPyConnection, cfg: dict) -> int:
-    """Rebuild `clean_excluded` and `clean_job` from `stg_job` and the text cache in one transaction."""
+def title_location_suffix(copies_cfg: dict, state_codes: list[str]) -> str:
+    """The RE2 pattern of a trailing location in a title, with the real US state codes filled in."""
+    codes = "|".join(list(state_codes) + list(copies_cfg.get("extra_state_codes") or []))
+    return copies_cfg["title_location_suffix"].replace("{state_codes}", codes)
+
+
+def build_clean_job(con: duckdb.DuckDBPyConnection, cfg: dict, state_codes: list[str]) -> int:
+    """Rebuild `clean_excluded` and `clean_job` from `stg_job` and the text cache in one transaction.
+
+    `state_codes` are the US state codes of `filters.us_location` (used by the location-copy rule).
+    """
     overrides = cfg.get("company_name_overrides") or {}
     tests = find_test_postings(con, cfg.get("test_posting") or {})
     by_description = find_by_description(con, cfg.get("description_checks") or [])
     by_description = by_description[~by_description["job_id"].isin(tests["job_id"])]
     excluded = pd.concat([tests, by_description], ignore_index=True)
     con.execute(f"SET VARIABLE min_description_chars = {int(cfg['min_description_chars'])}")
-    suffix = cfg["location_copies"]["title_location_suffix"].replace("'", "''")
+    suffix = title_location_suffix(cfg["location_copies"], state_codes).replace("'", "''")
     con.execute(f"SET VARIABLE title_location_suffix = '{suffix}'")
+    con.execute(f"SET VARIABLE copy_window_days = {int(cfg['location_copies']['window_days'])}")
     con.register("excluded_postings", excluded)
     companies = con.execute("SELECT DISTINCT source, source_slug FROM stg_job").fetchall()
     names = pd.DataFrame(
@@ -521,7 +559,7 @@ def run_clean(rebuild: bool) -> None:
     con = duckdb.connect(str(project_path(settings["paths"]["staging_db"])))
     con.create_function("clean_inline", normalize_inline, ["VARCHAR"], "VARCHAR", null_handling="special")
     sync_text_cache(con, rebuild, cfg["workers"], cfg["batch_size"])
-    build_clean_job(con, cfg)
+    build_clean_job(con, cfg, settings["filters"]["us_location"]["state_codes"])
     ok = check_clean_job(con)
     logger.info("clean_job by source:\n%s", clean_report(con))
     logger.info("%s", location_copy_report(con, int(cfg["location_copies"]["report_companies"])))

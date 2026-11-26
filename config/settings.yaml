@@ -174,8 +174,15 @@ clean:
   # company_id with the same description and the same title after removing a trailing location
   # ("Software Engineer, Platform - Denver, CO, USA") are one job; all but one get duplicate_of.
   # The pattern is RE2, case-sensitive (state codes are upper case), applied to the cleaned title.
+  # {state_codes} is replaced by `filters.us_location.state_codes` (50 states + DC) and
+  # `extra_state_codes`, so "Software Engineer - Lead, AI" or "..., EU" is not a location.
   location_copies:
-    title_location_suffix: '\s*[-–,(]\s*[A-Za-z .]+,\s*[A-Z]{2}(,\s*(USA|US|United States))?\)?\s*$'
+    title_location_suffix: '\s*[-–,(]\s*[A-Za-z .]+,\s*({state_codes})(,\s*(USA|US|United States))?\)?\s*$'
+    extra_state_codes: [PR]   # Puerto Rico (the S1 filter matches it by name instead)
+    # A re-post is a new job (Ruoxuan, PR #15): within one group, sorted by posting date
+    # (posted_date, else first_seen_date), a posting more than window_days after the first
+    # posting of its cluster starts a new cluster; one posting per cluster is kept.
+    window_days: 60
     report_companies: 25   # companies listed in the log, most copies first
   # Test and demo postings are left out of clean_job (listed in clean_excluded). Python
   # regular expressions, case-insensitive; description patterns are matched against the
@@ -857,6 +864,38 @@ aggregate:
   # Synthetic category_trends subjects cat:ai_any (any AI skill) and cat:ai_any_excl_mlops
   # (any AI skill outside ml_mlops); trend documents only, not graph vertices.
   ai_any_series: true
+
+load:
+  # S7 (etl/load.py; docs/design.md section 5, docs/azure.md section 5). Database name:
+  # azure.nosql_database. Vector dimensions: ai.EMBED_DIM; full-text paths:
+  # agent.SEARCH_FULLTEXT_FIELDS (the same fields hybrid search scores).
+  # Free tier: at most 1000 RU/s in total. jobs has its own throughput (vector search is not
+  # supported in shared-throughput containers); the others share the database throughput.
+  database_throughput: 600
+  containers:
+    jobs: {partition_key: /company_id, throughput: 400}
+    companies: {partition_key: /id}
+    skills: {partition_key: /id}
+    skill_categories: {partition_key: /id}
+    skill_trends: {partition_key: /skill_id}
+    category_trends: {partition_key: /category_id}
+  vector: {path: /embedding, data_type: float32, distance: cosine, index: diskANN}
+  fulltext_language: en-US
+  # jobs documents are built this many at a time (each carries a 1536-float embedding).
+  batch_size: 500
+  workers: 4                # parallel writes; the SDK waits on HTTP 429
+  state_dir: data/load_state   # one state file per container (id, partition key, hash)
+  state_save_every: 500     # save the state every N writes or deletes
+  log_every: 5000           # progress line every N documents built
+  # Fields left out of a document's hash: an open posting's last_seen_date changes every day,
+  # and rewriting ~32,000 jobs daily would cost about 3.2M RU (decision A, S7 plan section 2).
+  hash_exclude:
+    jobs: [last_seen_date]
+  retry:
+    sdk_throttle_retries: 30     # HTTP 429 retries inside the SDK, each after x-ms-retry-after-ms
+    sdk_max_wait_seconds: 120    # longest total wait of those retries
+    attempts: 5                  # then this many tries here, wait_seconds apart
+    wait_seconds: 30
 
 thresholds:
   # Prevalence is published only when the denominator is at least this many postings;

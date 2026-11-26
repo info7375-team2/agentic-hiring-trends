@@ -35,8 +35,9 @@ Run the modules from the project root with the virtual environment active. Each 
 | 3 | S3 clean | `python -m etl.clean` | `stg_job`, `stg_job_description` | `clean_job_text`, `clean_job`, `clean_excluded` in `data/staging.duckdb`; `data/exchange/cleaned_postings.parquet` |
 | 4 | S4 classify | `python -m etl.classify` | `clean_job`, `config/skill_taxonomy.yaml` | `classify_job`, `skill_category`, `skill_dictionary`, `job_skill` in `data/staging.duckdb`; `data/exchange/needs_llm_seniority.parquet` |
 | 6 | S6 aggregate | `python -m etl.aggregate` | S3 and S4 tables; `data/exchange/llm_seniority.parquet` (S5) | `job_seniority`, `agg_skill_trend`, `agg_category_trend`, `agg_cooccurrence`, `agg_company_skill`, `agg_role_skill`, `agg_company_role`, `agg_company` in `data/staging.duckdb`; `data/exchange/graph_vertices.parquet`, `graph_edges.parquet` |
+| 7 | S7 load | `python -m etl.load` | S3, S4 and S6 tables; `data/exchange/embeddings.parquet` (S5) | the six containers of Cosmos DB database `jobmarket`; `data/load_state/<container>.parquet` |
 
-S5 (embeddings and LLM seniority) runs in `ai_services/` (section "AI services (S5)" below); S7 is added here when it is built. Every step is safe to re-run.
+S5 (embeddings and LLM seniority) runs in `ai_services/` (section "AI services (S5)" below); the Gremlin graph load runs in `graph/` (section "Agent and graph load"). Every step is safe to re-run.
 
 ## Run snapshot profiling
 
@@ -126,6 +127,31 @@ python -m etl.aggregate   # about 2 seconds on the initial load
 
 Requires S4 and `data/exchange/llm_seniority.parquet` from S5. Rebuilds the merged seniority (`job_seniority`: title level, else LLM level, else Unknown), the trend rows in the shape of the `skill_trends` / `category_trends` documents, co-occurrence pairs with lift, company–skill, role–skill and company–role counts and per-company totals in `data/staging.duckdb`, and writes `graph_vertices.parquet` / `graph_edges.parquet` for the graph load ([docs/data_contract.md](docs/data_contract.md)). It logs checks and a summary (seniority sources, trend denominators per period, pairs per year). Settings: `aggregate`, `trends` and `thresholds` in `config/settings.yaml`; rules: [docs/design.md](docs/design.md) section 6, "Aggregates (S6)". Postings with a description that the LLM step has not reached yet are Unknown until the next run (the count is logged).
 
+## Load (S7)
+
+```bash
+python -m etl.load --setup            # once: database jobmarket and its six containers (safe to re-run)
+python -m etl.load --dry-run          # count writes and deletes, send nothing
+python -m etl.load                    # write what changed in every container
+python -m etl.load --check            # counts against the state files, a Workday read-back, a hybrid query
+```
+
+Builds the documents of [docs/design.md](docs/design.md) section 5 from `data/staging.duckdb` and `data/exchange/embeddings.parquet` and upserts them into Cosmos DB for NoSQL (`COSMOS_ENDPOINT` / `COSMOS_KEY` in `.env`). Small containers are written first, `jobs` last. Each container has a state file in `data/load_state/` (Cosmos `id`, partition key, document hash) that mirrors what is in Cosmos: only changed documents are written, documents no longer built are deleted, and an interrupted run resends only what is missing (run the same command again). A job's `last_seen_date` alone does not trigger a rewrite. Keep `data/load_state/` between runs; without it every document is written again.
+
+Other options: `--containers skills,companies` (only these), `--sample-jobs 500` (small containers plus a fixed sample of jobs, no deletes), `--full` (rewrite everything), `--show jobs --id <job_id>` (print one document), `--workers N`.
+
+**First full load.** `jobs` writes are slow: about 3 documents per second at 400 RU/s, limited by the vector index, not by throughput. The full-text indexes add about 300–400 RU to the first write of a job with a description (about 0.06 RU per character), which would make the 74,468 jobs take about 18 hours instead of about 7.5. So the first load runs without them and adds them back at the end; Cosmos then builds them in the background:
+
+```bash
+python -m etl.load --fulltext-index off   # remove the jobs full-text indexes (policies stay)
+caffeinate -i python -m etl.load          # about 7.5 hours for the initial load; keep the Mac awake
+python -m etl.load --fulltext-index on    # add them back
+python -m etl.load --index-status         # repeat until 100%; full-text search works only after that
+python -m etl.load --check
+```
+
+Settings: `load` in `config/settings.yaml` (throughput, containers, vector policy, batch size, workers, retries). Rules and limits (Workday ids and point operations, embedding format): [docs/design.md](docs/design.md) section 5; Azure setup: [docs/azure.md](docs/azure.md) section 5.
+
 ## Daily update
 
 New snapshots (from 2026-11-01) are added with the same modules, in order:
@@ -136,6 +162,7 @@ python -m etl.merge                                          # S2: rebuild stg_j
 python -m etl.clean                                          # S3: convert the new descriptions, rebuild clean_job
 python -m etl.classify                                       # S4: role family, title seniority and skills
 python -m etl.aggregate                                      # S6: after the LLM seniority step (S5) for the new postings
+python -m etl.load                                           # S7: after the embeddings (S5) for the new postings
 ```
 
 A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
@@ -186,7 +213,7 @@ Step 1 replaces `data/staging.duckdb`; skip it if that file holds a full load yo
 ## Agent and graph load
 
 ```bash
-# Agent (P2 section 10): five tools over NoSQL and Gremlin; trends read the hand-written sample until S7
+# Agent (P2 section 10): five tools over NoSQL and Gremlin; trends read skill_trends / category_trends (S7); --fixture reads the hand-written sample
 python -m app.agent "Which skills are paired with Java now vs 2024?"
 python -m app.demo                     # 15 demo questions → app/demo_questions.md
 

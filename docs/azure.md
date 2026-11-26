@@ -76,7 +76,7 @@ Accounts and model deployments are done. Inside the accounts, each owner creates
 
 | Object | Owner | When |
 |---|---|---|
-| NoSQL database `jobmarket` and its 6 containers | Sisi | Before the Emulator test load (P3, Nov 23–29) |
+| NoSQL database `jobmarket` and its 6 containers | Sisi | Done 2026-11-24 (`python -m etl.load --setup`) |
 | Gremlin database `jobmarket`, graph `skill_graph` | Ruoxuan | Done |
 | Embeddings, LLM seniority (`data/exchange/` Parquet, `docs/data_contract.md`) | Ruoxuan | Sample data now; full run after `cleaned_postings.parquet` exists |
 | Graph vertices and edges files | Sisi | After S6 aggregates |
@@ -84,9 +84,9 @@ Accounts and model deployments are done. Inside the accounts, each owner creates
 
 Order of the data flow:
 
-1. Sisi creates the NoSQL database and containers (settings below), tests on the Emulator, then on Azure.
-2. Sisi loads `jobs` without `embedding`; Ruoxuan writes `embeddings.parquet`; Sisi upserts the `embedding` field (job documents do not wait for embeddings).
-3. Ruoxuan writes `llm_seniority.parquet` from `needs_llm_seniority.parquet`; Sisi merges it into `jobs.seniority`.
+1. Sisi creates the NoSQL database and containers (settings below) and tests with a small sample in the real containers (`--sample-jobs 500`). The Cosmos DB Emulator was not used: the Linux / Docker emulator (vNext) supports vector search but not full-text search or hybrid (RRF) queries.
+2. Ruoxuan writes `embeddings.parquet` and `llm_seniority.parquet` (from `needs_llm_seniority.parquet`); S6 merges the LLM level into the seniority.
+3. Sisi writes complete `jobs` documents, embedding included, in one pass (writing the embedding later would double the RU); a posting without an embedding yet waits for the next run.
 4. Sisi writes `graph_vertices.parquet` / `graph_edges.parquet`; Ruoxuan loads them into Gremlin.
 
 ### NoSQL database and containers
@@ -98,8 +98,12 @@ Containers and their partition keys are in `docs/design.md` section 5. Points th
   - database `jobmarket`: **shared 600 RU/s** for `companies`, `skills`, `skill_categories`, `skill_trends`, `category_trends` (created without their own throughput).
   - This also avoids depending on vector indexes in a shared-throughput container, which earlier versions of Cosmos DB did not support.
 - **`jobs` must be created with its vector embedding policy, full-text policy and indexing policy in the same create call.** The vector embedding policy cannot be changed later; a mistake means deleting and recreating the container. Settings: `/embedding`, float32, 1536 dimensions, cosine, `diskANN` index; full-text paths `/description_text` and `/title` (`en-US`) with a full-text index on each (title keywords matter for postings without a description: the pilot found "Java /J2EE Developer" at rank 6 with `/title`, 8–10 without; `agent.SEARCH_FULLTEXT_FIELDS`); `/embedding/*` excluded from the range index (`docs/design.md` section 5).
-- `create_database_if_not_exists` / `create_container_if_not_exists` with the account key work on this account (no policy blocks them), so the same code can set up the Emulator and Azure.
-- At 400 RU/s, loading roughly 73,000 job documents takes on the order of an hour; use bulk or batched upserts with retries on HTTP 429.
+- `create_database_if_not_exists` / `create_container_if_not_exists` with the account key work on this account (no policy blocks them). Azure adds diskANN defaults to the vector index (product quantization 96 bytes, `indexingSearchListSize` 100).
+- The full-text indexes can be removed and added back later with `replace_container` (the full-text and vector policies stay); Cosmos rebuilds them in the background. The vector embedding policy itself cannot be changed.
+- **Write cost (measured 2026-11-24, one document at a time):** the first write of a job with a description costs about 370–485 RU, mostly for the full-text index (about 0.06 RU per character); without the full-text indexes about 70–130 RU. A rewrite costs about 100–115 RU and a patch the same, so a daily `last_seen_date` update of every open posting is not affordable (`docs/design.md` section 5). Deleting a job with a description costs about as much as its first write (the full-text index again).
+- **Write speed:** `jobs` takes about 3 documents per second whatever the concurrency (the diskANN insert, one physical partition), about 210 RU/s at 400 RU/s provisioned. The initial load (74,468 jobs) therefore runs with the full-text indexes removed: about 7.5 hours, instead of about 18 hours with them; the indexes are then added back and rebuilt in the background (`README.md`, "Load (S7)"). Daily runs write only new and changed postings and keep the indexes.
+- A hybrid search query costs about 110–150 RU (500-document sample).
+- Point operations by id fail for encoded Workday ids (HTTP 401, the `%2F` in the URL); use queries or transactional batches (`docs/design.md` section 5).
 
 ## 6. Verified
 
