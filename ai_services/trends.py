@@ -134,11 +134,47 @@ def _row(item: dict[str, Any], z: float) -> dict[str, Any]:
             "ci_low_pct": round(100 * low, 1), "ci_high_pct": round(100 * high, 1)}
 
 
-def _note(dropped: list[str], kept: int, min_n: int, level: float, period_type: str) -> str | None:
+def _months_between(first: str, last: str) -> list[str]:
+    """"YYYY-MM" months from `first` to `last`, both included."""
+    year, month = int(first[:4]), int(first[5:7])
+    months = []
+    while f"{year:04d}-{month:02d}" <= last:
+        months.append(f"{year:04d}-{month:02d}")
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return months
+
+
+def missing_periods(found: list[str], period_type: str, since: str | None,
+                    first_year: str | None = None) -> list[str]:
+    """Requested periods with no trend document, which S6 does not write for cells under the
+    posting threshold (a subject with no mention in a cell is written with job_count 0).
+
+    Years: from `since` (or `first_year`, the first data year) to the last year found. Months: only gaps between the months found,
+    since the monthly series starts at `aggregate.month_series_start` and ends at the latest
+    complete month, so months outside it are missing for another reason.
+    """
+    if not found:
+        return []
+    found = sorted(found)
+    if period_type == "year":
+        start = since or (str(first_year) if first_year else None)
+        first = start if start and start < found[0] else found[0]
+        expected = [str(y) for y in range(int(first), int(found[-1]) + 1)]
+    else:
+        expected = _months_between(found[0], found[-1])
+    have = set(found)
+    return [p for p in expected if p not in have]
+
+
+def _note(dropped: list[str], kept: int, min_n: int, level: float, period_type: str,
+          missing: list[str] = ()) -> str | None:
     parts = []
     if dropped:
         parts.append(f"{len(dropped)} period(s) left out with fewer than {min_n} postings: "
                      f"{', '.join(dropped)}.")
+    if missing:
+        parts.append(f"No data for {', '.join(missing)}: fewer than {min_n} postings in this segment, "
+                     "so no share is reported (not zero).")
     if kept == 0:
         parts.append("No period has enough postings to report.")
     if kept and period_type == "year":
@@ -154,7 +190,7 @@ def skill_trend(skill_container, category_container, settings: dict, subject_id:
     """Prevalence of `subject_id` (`skill:<id>` or `cat:<id>`) per period, with Wilson intervals.
 
     Periods with total_jobs under `thresholds.min_prevalence_denominator` are left out and
-    counted in the note. Raises ValueError on invalid arguments.
+    counted in the note, and so are requested periods with no document (`missing_periods`). Raises ValueError on invalid arguments.
     """
     field, _ = _subject_field(subject_id)
     _validate(settings, period_type, since, until, segment_type, segment_value)
@@ -175,7 +211,9 @@ def skill_trend(skill_container, category_container, settings: dict, subject_id:
     if not items:
         note = f"No trend documents for {subject_id} ({period_type}, {segment_type}={segment_value})."
     else:
-        note = _note(dropped, len(rows), min_n, level, period_type)
+        missing = missing_periods([str(i["period"]) for i in items], period_type, since,
+                                  first_year=(settings.get("agent") or {}).get("FIRST_YEAR"))
+        note = _note(dropped, len(rows), min_n, level, period_type, missing)
     return ToolResult(tool=TOOL_NAME, rows=rows, query=sql,
                       params={p["name"]: p["value"] for p in params}, ru=ru, note=note)
 

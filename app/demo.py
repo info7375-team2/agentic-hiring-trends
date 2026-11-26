@@ -50,21 +50,22 @@ QUESTIONS: list[dict[str, Any]] = [
      "question": "MCP share of postings since April 2026",
      "shows": "Monthly skill trend with a start period.",
      "expected": "One `skill_trend` with subject MCP, `subject_type=skill`, `period_type=month`, "
-                 "`since=2026-04`. Cites % per month, says mentions not requirements and sample data.",
+                 "`since=2026-04`. Cites % per month, says mentions not requirements and that the series covers the headline sources.",
      "tools": ["skill_trend"]},
     {"id": "Q4", "category": "Tool coverage",
      "question": "How did the agentic AI share change from 2023 to 2026?",
      "shows": "Category trend by year and the survivorship caveat.",
      "expected": "One `skill_trend` with subject Agentic AI, `subject_type=category`, "
                  "`period_type=year`, 2023-2026. Cites yearly %, states that 2023-2025 are postings "
-                 "still open in 2026 (survivorship), labels sample data.",
+                 "still open in 2026 (survivorship).",
      "tools": ["skill_trend"]},
     {"id": "Q5", "category": "Tool coverage",
      "question": "Agentic AI share among Entry-level postings by year",
      "shows": "Segment breakdown and the 30-posting threshold.",
      "expected": "One `skill_trend` with `subject_type=category`, `period_type=year`, "
-                 "`segment_type=seniority`, `segment_value=Entry`. The fixture's 2023 Entry bucket "
-                 "has 26 postings, so 2023 is left out; the answer says so. Survivorship caveat.",
+                 "`segment_type=seniority`, `segment_value=Entry`. Years with fewer than 30 Entry postings have no trend row "
+                 "(2023-2024 on the loaded data); the answer names them and says why, not \"no results\". "
+                 "Survivorship caveat.",
      "tools": ["skill_trend"]},
     {"id": "Q6", "category": "Tool coverage",
      "question": "Top AI skills for Entry-level Backend roles in 2026",
@@ -88,8 +89,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "question": "How fast is Claude Code growing, and which skills go with it in 2026?",
      "shows": "Trend and graph tools combined in one answer.",
      "expected": "`skill_trend` for Claude Code (`subject_type=skill`, monthly or yearly) and "
-                 "`co_occurring_skills` for Claude Code with `year=2026`. Both parts answered; sample "
-                 "data labelled.",
+                 "`co_occurring_skills` for Claude Code with `year=2026`. Both parts answered, with the headline-sources caveat for the trend.",
      "tools": ["skill_trend", "co_occurring_skills"]},
     {"id": "Q10", "category": "Multi-tool",
      "question": "Show me a few current LLM jobs and tell me how the LLM share has moved this year",
@@ -120,14 +120,14 @@ QUESTIONS: list[dict[str, Any]] = [
      "question": "What share of postings mention Mojo?",
      "shows": "Unknown skill: the name resolver rejects it.",
      "expected": "`skill_trend` for Mojo fails with a resolution error (close match MongoDB). Says "
-                 "Mojo is not a tracked skill; no numbers and no switch to MongoDB.",
-     "tools": ["skill_trend"]},
+                 "Mojo is not a tracked skill; no share and no switch to MongoDB. It may search the "
+                 "postings for \"Mojo\" and list examples, labelled as examples, not a share.",
+     "tools": ["skill_trend"], "optional_tools": ["hybrid_search"]},
     {"id": "Q15", "category": "Name handling",
      "question": "How common is Go in postings this year?",
      "shows": "An ambiguous short name resolves to the language.",
      "expected": "One `skill_trend` with subject Go -> `skill:go`, `subject_type=skill`, 2026 "
-                 "(yearly 2026 or months of 2026). Fixture has no Go rows, so it says no results in "
-                 "the loaded data; no numbers.",
+                 "(yearly 2026 or months of 2026); a Go share, not Golang search results or another skill.",
      "tools": ["skill_trend"]},
 ]
 
@@ -150,8 +150,14 @@ def _tools_used(answer: AgentAnswer) -> list[str]:
 
 
 def tool_match(question: dict[str, Any], answer: AgentAnswer) -> bool:
-    """True when the set of tools called equals the expected set."""
-    return set(_tools_used(answer)) == set(question["tools"])
+    """True when the tools called are the expected set, plus any of the question's `optional_tools`."""
+    used, expected = set(_tools_used(answer)), set(question["tools"])
+    return expected <= used <= expected | set(question.get("optional_tools", []))
+
+
+def _expected_cell(question: dict[str, Any]) -> str:
+    optional = question.get("optional_tools", [])
+    return _code_list(question["tools"]) + (f" (optional {_code_list(optional)})" if optional else "")
 
 
 def _code_list(names: Iterable[str]) -> str:
@@ -175,7 +181,7 @@ def overview_table(results: list[tuple[dict, AgentAnswer]]) -> str:
     for q, a in results:
         rows = sum(len(e.rows) for e in a.evidence)
         ru = sum(e.ru for e in a.evidence)
-        lines.append(f"| {q['id']} | {q['category']} | {_cell(q['question'])} | {_code_list(q['tools'])} | "
+        lines.append(f"| {q['id']} | {q['category']} | {_cell(q['question'])} | {_expected_cell(q)} | "
                      f"{_code_list(_tools_used(a))} | {'✓' if tool_match(q, a) else '✗'} | {rows} | "
                      f"{ru:.1f} | {a.usage.get('total_tokens', 0)} |")
     return "\n".join(lines)
@@ -191,16 +197,19 @@ def question_section(q: dict[str, Any], a: AgentAnswer) -> str:
 
 
 def header(run_date: dt.date, *, nosql_database: str | None, fixture_trends: bool) -> str:
-    trends = ("trends from the hand-written sample `tests/fixtures/trends_sample.json`"
-              if fixture_trends else "trends from the `skill_trends` / `category_trends` containers")
     db = nosql_database or "default (`azure.nosql_database`)"
+    if fixture_trends:
+        return (f"# Agent demo questions\n\n"
+                f"Generated by `python -m app.demo` on {run_date.isoformat()}. **The trend numbers are not "
+                f"real:** they come from the hand-written sample `tests/fixtures/trends_sample.json`.\n\n"
+                f"Search on the `{db}` NoSQL database and graph tools on the Gremlin `skill_graph`. This run "
+                f"checks tool choice, arguments, caveats and refusals; run with `--live-trends` for real "
+                f"trend numbers.\n")
     return (f"# Agent demo questions\n\n"
-            f"Generated by `python -m app.demo` on {run_date.isoformat()}. **The numbers are not real.**\n\n"
-            f"Data at the time: {trends}; search on the `{db}` NoSQL database and graph tools on its "
-            f"`skill_graph`. The pilot data have the older shape (no `duplicate_of`, monthly periods, "
-            f"unprefixed roles), so search and graph tools return no rows there. This run checks tool "
-            f"choice, arguments, caveats and refusals; real numbers come after S6 / S7 and the graph "
-            f"load.\n")
+            f"Generated by `python -m app.demo --live-trends` on {run_date.isoformat()}, on the loaded data: "
+            f"trends from the `skill_trends` / `category_trends` containers, search on `jobs` in the `{db}` "
+            f"NoSQL database, graph tools on the Gremlin `skill_graph`. Numbers are from the job-board "
+            f"snapshots loaded at the time and change with each daily refresh.\n")
 
 
 def extract_findings(existing: str | None) -> str:
@@ -267,7 +276,8 @@ def main() -> None:
     finally:
         backends.close()
     existing = args.out.read_text(encoding="utf-8") if args.out.exists() else None
-    args.out.write_text(render(results, run_date=dt.date.today(), nosql_database=args.nosql_database,
+    database = args.nosql_database or settings["azure"]["nosql_database"]
+    args.out.write_text(render(results, run_date=dt.date.today(), nosql_database=database,
                                fixture_trends=not args.live_trends, existing=existing), encoding="utf-8")
     matched = sum(tool_match(q, a) for q, a in results)
     logger.info("Wrote %s: %d questions, tool match %d/%d", args.out, len(results), matched, len(results))

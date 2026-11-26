@@ -33,8 +33,15 @@ class QuestionSetTest(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertGreaterEqual(len(QUESTIONS), 14)
         for q in QUESTIONS:
-            self.assertEqual(set(q), KEYS, q["id"])
+            self.assertEqual(set(q) - {"optional_tools"}, KEYS, q["id"])
             self.assertTrue(all(str(q[k]).strip() for k in KEYS - {"tools"}), q["id"])
+
+    def test_optional_tools_are_real_and_not_expected(self):
+        tools = {t["function"]["name"] for t in build_tools(load_settings())}
+        for q in QUESTIONS:
+            optional = set(q.get("optional_tools", []))
+            self.assertLessEqual(optional, tools, q["id"])
+            self.assertFalse(optional & set(q["tools"]), q["id"])
 
     def test_expected_tools_are_real(self):
         names = {t["function"]["name"] for t in build_tools(load_settings())}
@@ -59,10 +66,21 @@ class RenderTest(unittest.TestCase):
         self.assertFalse(tool_match(self.q, answer("skill_trend")))
         self.assertTrue(tool_match({**self.q, "tools": []}, answer()))
 
+    def test_optional_tools(self):
+        q = {**self.q, "tools": ["skill_trend"], "optional_tools": ["hybrid_search"]}
+        self.assertTrue(tool_match(q, answer("skill_trend")))
+        self.assertTrue(tool_match(q, answer("skill_trend", "hybrid_search")))
+        self.assertFalse(tool_match(q, answer("hybrid_search")))  # the expected tool is still required
+        self.assertFalse(tool_match(q, answer("skill_trend", "bridge_skills")))
+
     def test_markdown(self):
         md = render_one(self.q, answer("skill_trend", "co_occurring_skills"))
         self.assertIn("2026-11-21", md)
-        self.assertIn("not real", md)
+        self.assertIn("not real", md)  # fixture trends
+        live = render([(self.q, answer("skill_trend"))], run_date=dt.date(2026, 11, 25), nosql_database="jobmarket",
+                      fixture_trends=False)
+        self.assertNotIn("not real", live)
+        self.assertIn("--live-trends", live)
         self.assertIn("| Q9 | Multi-tool | A \\| B? | `skill_trend`, `co_occurring_skills` | "
                       "`skill_trend`, `co_occurring_skills` | ✓ | 4 | 3.0 | 1234 |", md)
         self.assertIn('- `skill_trend` {"@k": 5}: 2 rows, 1.5 RU. Note: a note', md)
