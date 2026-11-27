@@ -165,7 +165,25 @@ python -m etl.aggregate                                      # S6: after the LLM
 python -m etl.load                                           # S7: after the embeddings (S5) for the new postings
 ```
 
-S5 for the new postings runs between S4 and S6 (`ai_services.seniority`) and before S7 (`ai_services.embeddings`), section "AI services (S5)"; the Gremlin graph is loaded after S6 with `python -m graph.load --prune` (section "Agent and graph load"). A new snapshot adds about 0.4 GB of description reads. The planned scheduled GitHub Actions run (docs/design.md section 3) builds on these steps.
+S5 for the new postings runs between S4 and S6 (`ai_services.seniority`) and before S7 (`ai_services.embeddings`), section "AI services (S5)"; the Gremlin graph is loaded after S6 with `python -m graph.load --prune` (section "Agent and graph load"). A new snapshot adds about 0.4 GB of description reads.
+
+### Daily workflow (GitHub Actions)
+
+[`.github/workflows/daily.yml`](.github/workflows/daily.yml) runs these steps every day at 20:00 UTC (the dataset's daily refresh lands between about 11:00 and 18:00 UTC). It is the only writer of the pipeline outputs, the Cosmos containers and the graph; local runs of S1–S7 or `graph.load` would make the state in Blob Storage out of date.
+
+1. `python -m etl.state pull`: download the pipeline state from Blob Storage (`docs/azure.md` section 4) to `data/`.
+2. `python -m etl.extract --new --max-dates 3`: the snapshots after the last extracted date (at most 3).
+3. S2, S3, S4, S5 (`ai_services.seniority`, `ai_services.embeddings`), S6, S7, `graph.load --prune`.
+4. `python -m etl.state push`: upload the changed state files, also after a failed step.
+
+With no new snapshot the run stops after step 2. Run it by hand from the Actions tab (**Run workflow**) with:
+
+- `max_dates`: more dates per run, e.g. for a catch-up. A job may run for at most 6 hours (the workflow stops at 330 minutes to upload the state); S7 writes about 3 new jobs per second, slower with the full-text indexes on, so a catch-up runs in parts.
+- `start` / `end`: a fixed date range instead of "after the last extracted date" (dates already extracted are skipped).
+- `rerun`: run S2–S7 and the graph load without a new snapshot, to finish a failed run. Every stage resumes: S2 commits each partition, S5 skips postings already done, S7 and `graph.load` save their state files as they write.
+- `graph`: off skips the graph load.
+
+The step summary lists the dates and the last lines of each step's log; the full logs are kept as a run artifact for 30 days. To look at the state locally without touching `data/`: `python -m etl.state pull --dest /tmp/state` (needs `AZURE_STORAGE_CONNECTION_STRING` in `.env`); `python -m etl.state list` shows the blobs.
 
 ## AI services (S5)
 

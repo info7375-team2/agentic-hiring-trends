@@ -8,6 +8,8 @@ Run:
     python -m etl.extract                             # initial-load range from settings
     python -m etl.extract --start 2026-11-01 --end 2026-11-12
     python -m etl.extract --skip-existing             # resume an interrupted run
+    python -m etl.extract --new                       # every snapshot after the last extracted date
+    python -m etl.extract --new --max-dates 5         # at most 5 of them (catch-up in parts)
     python -m etl.extract --review                    # review the filters on one date
     python -m etl.extract --review --date 2026-10-01
 
@@ -24,6 +26,7 @@ from __future__ import annotations
 import argparse
 import logging
 import math
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -39,6 +42,7 @@ from tqdm import tqdm
 from etl.common import (
     date_glob,
     get_connection,
+    load_env,
     load_settings,
     project_path,
     query_with_retry,
@@ -527,25 +531,68 @@ def existing_dates(con: duckdb.DuckDBPyConnection) -> set[date]:
     return {row[0] for row in con.execute("SELECT DISTINCT date FROM extract_stats").fetchall()}
 
 
-def run_extract(start: date, end: date, skip_existing: bool) -> None:
+def select_new_dates(
+    available: list[date], extracted: set[date], first_date: date, max_dates: int | None = None
+) -> list[date]:
+    """Snapshot dates after the last extracted one (from `first_date` when nothing is extracted).
+
+    Gaps before the last extracted date are not filled: they are dates the dataset skipped,
+    or ones a `--start` / `--end` run left out on purpose.
+    """
+    after = max(extracted) if extracted else None
+    dates = sorted(d for d in available if d >= first_date and (after is None or d > after))
+    return dates[:max_dates] if max_dates is not None else dates
+
+
+def write_github_output(snapshots: list[date]) -> None:
+    """Expose the dates this run extracts to later GitHub Actions steps (no-op locally)."""
+    output = os.getenv("GITHUB_OUTPUT")
+    if not output:
+        return
+    with open(output, "a", encoding="utf-8") as f:
+        f.write(f"dates={len(snapshots)}\n")
+        f.write(f"start={snapshots[0].isoformat() if snapshots else ''}\n")
+        f.write(f"end={snapshots[-1].isoformat() if snapshots else ''}\n")
+
+
+def run_extract(
+    start: date | None, end: date | None, skip_existing: bool, new: bool = False,
+    max_dates: int | None = None,
+) -> None:
+    """Extract [start, end], or with `new` every snapshot after the last extracted date."""
     settings = load_settings()
     f = compile_filters(settings["filters"])
     dataset = settings["dataset"]
     paths = settings["paths"]
 
+    load_env()  # the tree listing reads HF_TOKEN before get_connection loads .env
     available = list_snapshot_dates(dataset["name"])
-    snapshots = [d for d in available if start <= d <= end]
-    gaps = missing_dates(available, start, end)
-    logger.info("%d snapshot dates in %s → %s; %d dates have no snapshot", len(snapshots), start, end, len(gaps))
-
     db_path = project_path(paths["staging_db"])
     db_path.parent.mkdir(parents=True, exist_ok=True)
     con = get_connection(db_path)
     ensure_tables(con)
-    if skip_existing:
+
+    if new:
         done = existing_dates(con)
-        snapshots = [d for d in snapshots if d not in done]
-        logger.info("Skipping %d dates already extracted; %d to go", len(done), len(snapshots))
+        snapshots = select_new_dates(available, done, settings["scope"]["incremental_start_date"], max_dates)
+        newer = len(select_new_dates(available, done, settings["scope"]["incremental_start_date"]))
+        logger.info(
+            "Last extracted date %s, latest snapshot %s: %d new dates, extracting %d (%s → %s)",
+            max(done) if done else None, available[-1] if available else None, newer, len(snapshots),
+            snapshots[0] if snapshots else "-", snapshots[-1] if snapshots else "-",
+        )
+    else:
+        assert start is not None and end is not None
+        snapshots = [d for d in available if start <= d <= end]
+        gaps = missing_dates(available, start, end)
+        logger.info("%d snapshot dates in %s → %s; %d dates have no snapshot", len(snapshots), start, end, len(gaps))
+        if skip_existing:
+            done = existing_dates(con)
+            snapshots = [d for d in snapshots if d not in done]
+            logger.info("Skipping %d dates already extracted; %d to go", len(done), len(snapshots))
+        if max_dates is not None:
+            snapshots = snapshots[:max_dates]
+    write_github_output(snapshots)
 
     for snapshot in tqdm(snapshots, desc="snapshots", unit="date"):
         extract_snapshot(con, dataset["path"], snapshot, f)
@@ -572,6 +619,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--start", type=date.fromisoformat, help="first snapshot date (default: initial load)")
     parser.add_argument("--end", type=date.fromisoformat, help="last snapshot date (default: initial load)")
     parser.add_argument("--skip-existing", action="store_true", help="skip dates already in the staging file")
+    parser.add_argument(
+        "--new", action="store_true", help="extract every snapshot after the last extracted date (daily run)"
+    )
+    parser.add_argument("--max-dates", type=int, metavar="N", help="extract at most N snapshot dates")
     parser.add_argument("--review", action="store_true", help="review the filters on one date instead")
     parser.add_argument(
         "--date", type=date.fromisoformat, help="review date (default: extract.review.date in settings)"
@@ -586,8 +637,18 @@ def main() -> None:
     if args.review:
         run_review(args.date or settings["extract"]["review"]["date"])
         return
+    if args.new and (args.start or args.end):
+        raise SystemExit("--new picks the dates itself; leave out --start / --end")
+    if args.max_dates is not None and args.max_dates < 1:
+        raise SystemExit("--max-dates must be at least 1")
+    if args.new:
+        run_extract(None, None, False, new=True, max_dates=args.max_dates)
+        return
     initial = settings["scope"]["initial_load"]
-    run_extract(args.start or initial["start_date"], args.end or initial["end_date"], args.skip_existing)
+    run_extract(
+        args.start or initial["start_date"], args.end or initial["end_date"], args.skip_existing,
+        max_dates=args.max_dates,
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,170 @@
+# Daily incremental refresh (README "Daily update"; docs/azure.md section 4).
+#
+# Downloads the pipeline state from Blob Storage, extracts the snapshots after the last
+# extracted date, runs S2–S7, S5 and the Gremlin graph load, and uploads the state again.
+# The state is uploaded after a failed step too (every stage resumes; see etl/state.py),
+# but never when the download failed. One run at a time: a second run waits.
+#
+# Catch-up of many dates: run it by hand with a larger max_dates, one part after another.
+
+name: Daily pipeline
+
+on:
+  schedule:
+    # The dataset's "daily refresh" commit lands between about 11:00 and 18:00 UTC
+    # (Sep–Nov 2026); 20:00 UTC leaves a margin. A late refresh is picked up the next day.
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+    inputs:
+      max_dates:
+        description: "Extract at most this many new snapshot dates"
+        default: "3"
+      start:
+        description: "First snapshot date (YYYY-MM-DD; with end; default: after the last extracted date)"
+        default: ""
+      end:
+        description: "Last snapshot date (YYYY-MM-DD; with start)"
+        default: ""
+      rerun:
+        description: "Run S2–S7 and the graph load even when there is no new snapshot (resume a failed run)"
+        type: boolean
+        default: false
+      graph:
+        description: "Run the Gremlin graph load (graph.load --prune)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: pipeline-state
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    # GitHub stops a job after 6 hours; stopping at 330 minutes leaves time to upload the state.
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: bash  # -eo pipefail, so a failing module fails its step through `tee`
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      COSMOS_ENDPOINT: ${{ secrets.COSMOS_ENDPOINT }}
+      COSMOS_KEY: ${{ secrets.COSMOS_KEY }}
+      GREMLIN_ENDPOINT: ${{ secrets.GREMLIN_ENDPOINT }}
+      GREMLIN_KEY: ${{ secrets.GREMLIN_KEY }}
+      AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
+      AZURE_OPENAI_KEY: ${{ secrets.AZURE_OPENAI_KEY }}
+      AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+      PYTHONUNBUFFERED: "1"
+      TQDM_MININTERVAL: "60"  # one progress line a minute in the log
+      MAX_DATES: ${{ inputs.max_dates || '3' }}
+      START: ${{ inputs.start }}
+      END: ${{ inputs.end }}
+      RUN_ALL: ${{ inputs.rerun && 'true' || 'false' }}
+      RUN_GRAPH: ${{ (github.event_name == 'schedule' || inputs.graph) && 'true' || 'false' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          mkdir -p logs
+
+      - name: Download pipeline state
+        id: pull
+        run: python -m etl.state pull 2>&1 | tee logs/00_state_pull.log
+
+      - name: S1 extract
+        id: extract
+        run: |
+          if [[ -n "$START" || -n "$END" ]]; then
+            [[ -n "$START" && -n "$END" ]] || { echo "::error::give both start and end"; exit 1; }
+            python -m etl.extract --start "$START" --end "$END" --skip-existing --max-dates "$MAX_DATES"
+          else
+            python -m etl.extract --new --max-dates "$MAX_DATES"
+          fi 2>&1 | tee logs/01_extract.log
+
+      - name: Decide whether to run the stages
+        id: gate
+        run: |
+          dates="${{ steps.extract.outputs.dates }}"
+          if [[ "$dates" != "0" || "$RUN_ALL" == "true" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No new snapshot date; nothing to do (use rerun to resume a failed run)."
+          fi
+
+      - name: S2 merge snapshots
+        if: steps.gate.outputs.run == 'true'
+        run: python -m etl.merge 2>&1 | tee logs/02_merge.log
+
+      - name: S3 clean
+        if: steps.gate.outputs.run == 'true'
+        run: python -m etl.clean 2>&1 | tee logs/03_clean.log
+
+      - name: S4 classify
+        if: steps.gate.outputs.run == 'true'
+        run: python -m etl.classify 2>&1 | tee logs/04_classify.log
+
+      - name: S5 LLM seniority
+        if: steps.gate.outputs.run == 'true'
+        run: python -m ai_services.seniority 2>&1 | tee logs/05_seniority.log
+
+      - name: S5 embeddings
+        if: steps.gate.outputs.run == 'true'
+        run: python -m ai_services.embeddings 2>&1 | tee logs/05_embeddings.log
+
+      - name: S6 aggregate
+        if: steps.gate.outputs.run == 'true'
+        run: python -m etl.aggregate 2>&1 | tee logs/06_aggregate.log
+
+      - name: S7 load
+        if: steps.gate.outputs.run == 'true'
+        run: python -m etl.load 2>&1 | tee logs/07_load.log
+
+      - name: Graph load
+        if: steps.gate.outputs.run == 'true' && env.RUN_GRAPH == 'true'
+        run: python -m graph.load --prune 2>&1 | tee logs/08_graph_load.log
+
+      # Also after a failed or cancelled step, but only on top of a complete download.
+      - name: Upload pipeline state
+        if: always() && steps.pull.outcome == 'success'
+        run: python -m etl.state push 2>&1 | tee logs/09_state_push.log
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Daily pipeline"
+            echo
+            echo "- Snapshot dates: ${{ steps.extract.outputs.dates || '?' }} (${{ steps.extract.outputs.start || '-' }} → ${{ steps.extract.outputs.end || '-' }})"
+            echo "- Stages run: ${{ steps.gate.outputs.run || 'false' }}; graph load: $RUN_GRAPH"
+            echo "- State download: ${{ steps.pull.outcome }}"
+            echo
+            for f in logs/*.log; do
+              echo "<details><summary>$(basename "$f")</summary>"
+              echo
+              echo '```'
+              grep -v -E '%\||it/s\]|s/it\]' "$f" | tail -n 15
+              echo '```'
+              echo "</details>"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ github.run_id }}
+          path: logs/
+          retention-days: 30

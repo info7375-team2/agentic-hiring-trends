@@ -41,7 +41,7 @@ Condensed from the P2 architecture design document. This file is the reference f
 ## 3. Architecture
 
 - **Local (initial load and development):** Python ETL pipeline (DuckDB + pandas + NetworkX) → DuckDB staging file → cleaned Parquet → Azure (tested first with a small sample in the real containers: the Cosmos DB Emulator has no full-text search; `docs/azure.md` section 5).
-- **GitHub Actions:** runs the same pipeline daily in incremental mode (newest snapshot → diff against active ids in Cosmos DB → upsert).
+- **GitHub Actions** (`.github/workflows/daily.yml`, README "Daily workflow"): runs the same pipeline daily in incremental mode: download the pipeline state from Azure Blob Storage → S1 for the snapshots after the last extracted date → S2–S7, S5 and the graph load (each writes only what changed, by its state files) → upload the state. The workflow is the only writer of the Cosmos containers and the graph from the November catch-up on.
 - **Azure:** Cosmos DB for NoSQL (documents + vector + full-text index; free tier), Cosmos DB for Gremlin (skill graph; serverless), Azure OpenAI (embeddings: `text-embedding-3-small`; chat: `gpt-5-mini`, which replaces the planned gpt-4o-mini because new gpt-4o-mini deployments are no longer accepted). Resource names, regions, access and setup rules: `docs/azure.md`.
 - **Consumption:** Streamlit app — trend dashboard, hybrid job search, AI agent that uses SQL, hybrid search and Gremlin traversals.
 
