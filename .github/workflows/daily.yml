@@ -10,13 +10,6 @@
 name: Daily pipeline
 
 on:
-  # TEMPORARY, remove before merge: test runs and the November catch-up from the branch
-  # (schedule and workflow_dispatch only see workflows on main). A push to ci/daily starts
-  # a run with the defaults; after the first run, `gh workflow run daily.yml --ref ci/daily
-  # -f max_dates=N` should work too. Doc-only pushes do not start a run.
-  push:
-    branches: [ci/daily]
-    paths-ignore: ["**.md", "docs/**"]
   schedule:
     # The dataset's "daily refresh" commit lands between about 11:00 and 18:00 UTC
     # (Sep–Nov 2026); 20:00 UTC leaves a margin. A late refresh is picked up the next day.
