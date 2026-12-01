@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from etl.load import (
-    JOB_FIELDS, container_definitions, embedding_values, iter_job_documents, partition_key_value, policy_differences,
+    JOB_FIELDS, container_definitions, embedding_values, fix_hint, iter_job_documents, partition_key_value, policy_differences,
     setup, small_container_documents,
 )
 from etl.common import load_settings
@@ -292,6 +292,12 @@ class SetupTest(unittest.TestCase):
         self.settings["load"]["database_throughput"] = 700
         with self.assertRaises(ValueError):
             container_definitions(self.settings)
+
+    def test_fix_hint(self) -> None:
+        self.assertIn("in place", fix_hint("throughput 400 RU/s, expected 600"))
+        self.assertIn("--fulltext-index on", fix_hint("full-text indexes [], expected [...]"))
+        self.assertIn("recreate", fix_hint("partition key ['/id'], expected ['/company_id']"))
+        self.assertIn("recreate", fix_hint("vector embedding policy None, expected [...]"))
 
     def test_setup_creates_everything(self) -> None:
         db = FakeDatabase(400)

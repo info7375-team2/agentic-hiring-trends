@@ -845,6 +845,14 @@ azure:
   nosql_database: jobmarket
   gremlin_database: jobmarket
   gremlin_graph: skill_graph
+  # Pipeline state of the daily workflow (etl/state.py, docs/azure.md section 4): Blob
+  # container in storage account stagentichiring (AZURE_STORAGE_CONNECTION_STRING). Blob
+  # names are the paths under paths.data_dir. Only these files and folders are synced;
+  # exchange/versions/ (hand-made copies) is not.
+  state_container: pipeline-state
+  state_files: [staging.duckdb]
+  state_dirs: [load_state, exchange, graph_state]
+  state_exclude: [exchange/versions/]
 
 trends:
   # Sources present for the whole period; headline trend series use only these
