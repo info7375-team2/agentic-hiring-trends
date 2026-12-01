@@ -37,7 +37,7 @@ on:
         type: boolean
         default: false
       graph:
-        description: "Run the Gremlin graph load (graph.load --prune)"
+        description: "Run the Gremlin graph load (graph.load --prune --prune-vertices)"
         type: boolean
         default: true
 
@@ -139,9 +139,15 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: python -m etl.load 2>&1 | tee logs/07_load.log
 
+      # Before the graph load: the names are gone once --prune-vertices has dropped them.
+      # Read-only. If it fails, the graph load does not run (no drop without the list).
+      - name: List stale graph vertices
+        if: steps.gate.outputs.run == 'true' && env.RUN_GRAPH == 'true'
+        run: python -m etl.graph_stale --summary logs/stale_vertices.md 2>&1 | tee logs/08a_stale_vertices.log
+
       - name: Graph load
         if: steps.gate.outputs.run == 'true' && env.RUN_GRAPH == 'true'
-        run: python -m graph.load --prune 2>&1 | tee logs/08_graph_load.log
+        run: python -m graph.load --prune --prune-vertices 2>&1 | tee logs/08_graph_load.log
 
       # Also after a failed or cancelled step, but only on top of a complete download.
       - name: Upload pipeline state
@@ -158,6 +164,7 @@ jobs:
             echo "- Stages run: ${{ steps.gate.outputs.run || 'false' }}; graph load: $RUN_GRAPH"
             echo "- State download: ${{ steps.pull.outcome }}"
             echo
+            if [[ -f logs/stale_vertices.md ]]; then cat logs/stale_vertices.md; echo; fi
             for f in logs/*.log; do
               echo "<details><summary>$(basename "$f")</summary>"
               echo

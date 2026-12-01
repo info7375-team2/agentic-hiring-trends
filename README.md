@@ -165,7 +165,7 @@ python -m etl.aggregate                                      # S6: after the LLM
 python -m etl.load                                           # S7: after the embeddings (S5) for the new postings
 ```
 
-S5 for the new postings runs between S4 and S6 (`ai_services.seniority`) and before S7 (`ai_services.embeddings`), section "AI services (S5)"; the Gremlin graph is loaded after S6 with `python -m graph.load --prune` (section "Agent and graph load"). A new snapshot adds about 0.4 GB of description reads.
+S5 for the new postings runs between S4 and S6 (`ai_services.seniority`) and before S7 (`ai_services.embeddings`), section "AI services (S5)"; the Gremlin graph is loaded after S6 with `python -m graph.load --prune --prune-vertices` (section "Agent and graph load"). A new snapshot adds about 0.4 GB of description reads.
 
 ### Daily workflow (GitHub Actions)
 
@@ -173,7 +173,7 @@ S5 for the new postings runs between S4 and S6 (`ai_services.seniority`) and bef
 
 1. `python -m etl.state pull`: download the pipeline state from Blob Storage (`docs/azure.md` section 4) to `data/`.
 2. `python -m etl.extract --new --max-dates 3`: the snapshots after the last extracted date (at most 3).
-3. S2, S3, S4, S5 (`ai_services.seniority`, `ai_services.embeddings`), S6, S7, `graph.load --prune`.
+3. S2, S3, S4, S5 (`ai_services.seniority`, `ai_services.embeddings`), S6, S7, then the graph: `python -m etl.graph_stale` lists the vertices that are no longer in `graph_vertices.parquet` (label, name, id; read-only, in the run summary), and `graph.load --prune --prune-vertices` drops them with the stale edges.
 4. `python -m etl.state push`: upload the changed state files, also after a failed step.
 
 With no new snapshot the run stops after step 2. Run it by hand from the Actions tab (**Run workflow**) with:
