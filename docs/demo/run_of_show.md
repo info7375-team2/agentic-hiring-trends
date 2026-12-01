@@ -1,6 +1,6 @@
 # Run of show (30 min + 10 min Q&A)
 
-Speakers are a proposal: Sisi for the data and pipeline (sections 2–3), Ruoxuan for Azure and the app (sections 4–6). Numbers are from the run of 2026-11-28 (snapshots up to 2026-11-26) and change with each daily refresh; check them the day before (`README.md` checklist).
+Speakers are a proposal: Sisi for the data and pipeline (sections 2–3), Ruoxuan for Azure and the app (sections 4–6). Numbers and screenshots are from 2026-12-01 (snapshots up to 2026-11-30) and change with each daily refresh; check them the day before (`README.md` checklist).
 
 **Story in one line:** AI skills in US software-engineering postings went from a niche to about a quarter of postings, and they did not merge into backend work: they formed their own agent cluster, and coding agents split off as a new group.
 
@@ -26,7 +26,7 @@ Speakers are a proposal: Sisi for the data and pipeline (sections 2–3), Ruoxua
 ## 2. Data source and scope (3 min)
 
 - Hugging Face `edwarddgao/open-apply-jobs`: one full snapshot of open postings per day from job boards (Greenhouse, Lever, Ashby, Workday, …).
-- Kept: US software-engineering postings; initial load 2026-04-17 → 2026-10-31, then daily from 2026-11-01. 83,809 postings in `jobs` after the November catch-up.
+- Kept: US software-engineering postings; initial load 2026-04-17 → 2026-10-31, then daily from 2026-11-01. 84,620 postings after November.
 - Two caveats to say early (they come back in Q&A):
   - **Survivorship:** 2023–2025 counts are postings still open in 2026, not the whole market of those years.
   - **Headline sources:** trend shares use only Greenhouse, Lever and Ashby, the sources present for the whole period.
@@ -46,18 +46,19 @@ Speakers are a proposal: Sisi for the data and pipeline (sections 2–3), Ruoxua
 
 - One diagram: GitHub Actions → Cosmos DB for NoSQL (`jobs` with vector + full-text index; trend containers) and Cosmos DB for Gremlin (skill graph) → Streamlit app and agent, with Azure OpenAI for embeddings and the agent.
 - Why multi-model: documents for search and trends, a graph for "which skills go together" questions.
-- Cost choices: NoSQL free tier (1,000 RU/s: `jobs` 600 for search, shared 400 for the trend containers), Gremlin serverless, about $3 for the November catch-up. One number for the graph: 7,720 vertices, 240,620 edges at the first load.
+- Cost choices: NoSQL free tier (1,000 RU/s: `jobs` 600 for search, shared 400 for the trend containers), Gremlin serverless, about $3 for the November catch-up. One number for the graph: 8,146 vertices, 259,213 edges after November.
 
 ## 5. Live app (13 min)
 
 Keep each step to the planned time; if a call is slow, move on and come back, or show the screenshot.
 
 **5a. Trend dashboard (3 min).** Screenshots `01`–`03`. Sidebar: Live trend data on.
-- Category **Agentic AI**, by year: 3.7 % (2023) → 10.4 % → 20.3 % → 25.9 % (2026). Say the survivorship caveat.
-- Add **Claude Code**, by month in 2026: 2.7 % (Jan) → 6.7 % peak (May), then about 5.5–6 %. Point at the hollow points: partial months.
+- Category **Agentic AI**, by month in 2026: 21 % (Jan) → 31.9 % (Nov), the highest month.
+- By year: 3.7 % (2023) → 10.4 % → 20.3 % → 25.9 % (2026). Say the survivorship caveat.
+- Add **Claude Code**, by month: 2.7 % (Jan) → 6.7 % (May), about 5.5–6 % over the summer, 6.5 % in November. Point at the hollow points: partial months.
 
 **5b. Job search (2 min).** Screenshots `04`. Sidebar: Job data **Live jobs container** (the page starts on the sample jobs).
-- Query "multi-agent systems", Remote **Remote only**: ClickUp "Senior AI Engineer - Multi-Agent Frameworks" first, with the matched text (about 520 RU).
+- Query "multi-agent systems", Remote **Remote only**: ClickUp "Senior AI Engineer - Multi-Agent Frameworks" first, with the matched text (about 600 RU).
 - Mention hybrid = vector + full-text; the RU per search is in the evidence.
 - Avoid Entry + Backend + "Kafka": most hits are old title-only postings.
 
@@ -78,7 +79,7 @@ Keep each step to the planned time; if a call is slow, move on and come back, or
 ## 6. Findings, limits, next steps (3 min)
 
 - Findings:
-  1. Agentic AI mentions: about 1 in 4 postings in 2026, up from under 4 % among 2023 postings still open.
+  1. Agentic AI mentions: about 1 in 4 postings in 2026 (32 % in November), up from under 4 % among 2023 postings still open.
   2. AI coding tools (Claude Code, Cursor, Copilot) grew fastest in 2026 and now form their own skill group.
   3. AI skills cluster together rather than spreading into every stack; Python data tools joined the AI cluster.
 - Limits: survivorship for 2023–2025; mentions, not requirements; job boards in the dataset, not the whole US market; seniority partly from an LLM.
