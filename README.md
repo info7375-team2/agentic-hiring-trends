@@ -169,7 +169,7 @@ S5 for the new postings runs between S4 and S6 (`ai_services.seniority`) and bef
 
 ### Daily workflow (GitHub Actions)
 
-[`.github/workflows/daily.yml`](.github/workflows/daily.yml) runs these steps every day at 20:00 UTC (the dataset's daily refresh lands between about 11:00 and 18:00 UTC). It is the only writer of the pipeline outputs, the Cosmos containers and the graph; local runs of S1–S7 or `graph.load` would make the state in Blob Storage out of date.
+[`.github/workflows/daily.yml`](.github/workflows/daily.yml) runs these steps every day at 21:23 UTC (the dataset's daily refresh lands between about 11:00 and 19:00 UTC; off the hour, because GitHub delays scheduled runs most at the top of the hour, sometimes by hours). It is the only writer of the pipeline outputs, the Cosmos containers and the graph; local runs of S1–S7 or `graph.load` would make the state in Blob Storage out of date.
 
 1. `python -m etl.state pull`: download the pipeline state from Blob Storage (`docs/azure.md` section 4) to `data/`.
 2. `python -m etl.extract --new --max-dates 3`: the snapshots after the last extracted date (at most 3).

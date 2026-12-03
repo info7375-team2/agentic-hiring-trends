@@ -11,9 +11,11 @@ name: Daily pipeline
 
 on:
   schedule:
-    # The dataset's "daily refresh" commit lands between about 11:00 and 18:00 UTC
-    # (Sep–Nov 2026); 20:00 UTC leaves a margin. A late refresh is picked up the next day.
-    - cron: "0 20 * * *"
+    # The dataset's "daily refresh" commit lands between about 11:00 and 19:00 UTC
+    # (Oct–Nov 2026); 21:23 UTC leaves a margin. A late refresh is picked up the next day.
+    # Not on the hour: GitHub delays or drops scheduled runs most at the top of the hour
+    # (the first run at 20:00 UTC started about 20 hours late).
+    - cron: "23 21 * * *"
   workflow_dispatch:
     inputs:
       max_dates:
