@@ -229,3 +229,6 @@ data/
 
 # macOS
 .DS_Store
+
+# Personal presenter notes (word-for-word scripts); the shared demo plan is docs/demo/*.md
+*.local.md
