@@ -10,8 +10,10 @@ Short answers, one or two sentences each. Who answers: pipeline and data questio
 | Why only Greenhouse, Lever and Ashby for trends? | They are present for the whole period; Workday and others start 2026-09-26, and mixing them in would make a jump that is only a source change. Search and the graph use all sources. | `docs/design.md` section 6 |
 | Does "mentions" mean the job requires the skill? | No. A skill counts when the description names it; "nice to have" and "required" both count. | `config/skill_taxonomy.yaml` |
 | How do you find skills? | A dictionary of 214 skills with aliases and patterns, matched on the cleaned description text. | `etl/classify.py` |
-| How is seniority decided? | From the title first; `gpt-5-mini` reads the description only when the title is unclear (about 28,600 postings so far). | `ai_services/seniority.py` |
+| How is seniority decided? | From the title first; `gpt-5-mini` reads the description only when the title is unclear (about 29,200 postings so far). | `ai_services/seniority.py` |
 | What are the confidence intervals? | Wilson 95 % intervals on each share; cells with fewer than 30 postings are not reported at all. | `ai_services/trends.py`, `etl/aggregate.py` |
+| Why no December in the trend chart? | Only complete months are published; December appears after its last snapshot. The 2026 year bucket is year to date. | `etl/aggregate.py` |
+| Why are there so few Workday jobs? | The upstream Workday crawl has been partial since 12-02 (about 450 US SWE postings a day instead of about 9,000), while the other sources are steady. We keep `is_active` tied to the latest snapshot instead of guessing; if Workday comes back, the next run marks those postings active again. Trends do not use Workday. | PR #20 comment (Sisi) |
 | Duplicates? | The same job under several company boards, or posted once per location, is kept once; search shows the other locations. | `docs/design.md` section 6 |
 
 ## Architecture and cost
@@ -20,9 +22,10 @@ Short answers, one or two sentences each. Who answers: pipeline and data questio
 |---|---|---|
 | Why Cosmos DB with both NoSQL and Gremlin? | Documents with vector + full-text index for search and trend lookups; a graph for "which skills go together" and multi-hop questions. | `docs/design.md` section 3 |
 | Why compute communities locally? | Cosmos Gremlin has no whole-graph algorithms, so NetworkX runs Louvain on the exported graph and writes the results back as properties. | `graph/analytics.py` |
-| What does it cost? | NoSQL free tier, Gremlin serverless, Azure OpenAI per use: about $3 for the November catch-up, cents to about $1 a day after it; within the $100 student credit. | `docs/azure.md` section 7 |
-| How does the daily refresh work? | A GitHub Actions workflow at 20:00 UTC: download state from Blob Storage, process the new snapshot, load only what changed, upload state. | `.github/workflows/daily.yml` (PR #19) |
-| What if a run fails half-way? | Every stage resumes from its state files, and the state is uploaded after a failed step too, so the next run only sends the rest. | `etl/state.py` (PR #19) |
+| What does it cost? | NoSQL free tier, Gremlin serverless, Azure OpenAI per use: about $3 for the November catch-up, cents to about $1 a day after it; within the $100 student credit. A daily graph load is about 0.4–0.5M RU. | `docs/azure.md` section 7 |
+| How does the daily refresh work? | A GitHub Actions workflow scheduled at 21:23 UTC: download state from Blob Storage, process the new snapshot, load only what changed, upload state. | `.github/workflows/daily.yml` |
+| Does the schedule run on time? | Not always: GitHub starts scheduled runs late under load (5–13 h in December). A late run loses nothing, because it takes every snapshot after the last one processed. | PR #20 comment (Sisi) |
+| What if a run fails half-way? | Every stage resumes from its state files, and the state is uploaded after a failed step too, so the next run only sends the rest. | `etl/state.py` |
 
 ## Agent
 
